@@ -720,3 +720,14 @@ def test_init_sizes_the_gpu_for_a_vllm_model(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert runner.invoke(app, ["init", "--model", "org/big", "--claude"]).exit_code == 0
     assert load_config(tmp_path / "gpu.yaml").compute.gpu.min_vram_gb >= 72
+
+
+def test_init_claude_maps_reasoning_effort_so_it_does_not_400(tmp_path, monkeypatch):
+    # Claude Code sends "high"; a Qwen-style model wants "xhigh". The project must
+    # normalize it, or every request 400s.
+    from gpu4agents.core.config import load_config
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/m", "--engine", "vllm", "--claude"]).exit_code == 0
+    pol = load_config(tmp_path / "gpu.yaml").gateway.reasoning_effort
+    assert pol.map.get("high") == "xhigh"
+    assert pol.on_unsupported == "drop"
