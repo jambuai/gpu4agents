@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from gpu4agents.core.reasoning_parsers import guess_reasoning_parser
 from gpu4agents.runtime.vllm import VllmRuntime, guess_tool_call_parser
 
 
@@ -33,6 +34,55 @@ from gpu4agents.runtime.vllm import VllmRuntime, guess_tool_call_parser
 )
 def test_guess_tool_call_parser(model_id, parser):
     assert guess_tool_call_parser(model_id) == parser
+
+
+@pytest.mark.parametrize(
+    "model_id,parser",
+    [
+        # Qwen3.x point-releases pre-fill <think> in the prompt, so their output
+        # is DeepSeek-R1-shaped (reasoning, then </think>) - deepseek_r1 parses
+        # it, confirmed on Qwensploit-V2-27B (Qwen3.8).
+        ("xtools-at/Qwensploit-V2-27B-CyberSecurity-Qwen3.8", "deepseek_r1"),
+        ("JonathanColetti/Qwen3.8-27B-Uncensored", "deepseek_r1"),
+        ("Qwen/Qwen3.5-32B", "deepseek_r1"),
+        ("deepseek-ai/DeepSeek-R1-Distill-Qwen-7B", "deepseek_r1"),
+        ("Qwen/QwQ-32B", "deepseek_r1"),
+        ("Qwen/Qwen3-8B", "qwen3"),  # original dash-versioned Qwen3
+        ("Qwen/Qwen2.5-7B-Instruct", None),  # not a thinking model
+        ("meta-llama/Llama-3.1-8B-Instruct", None),
+    ],
+)
+def test_guess_reasoning_parser(model_id, parser):
+    assert guess_reasoning_parser(model_id) == parser
+
+
+def test_auto_enables_reasoning_parser_for_a_thinking_model(write_config):
+    config = write_config(model={"id": "xtools-at/Qwensploit-V2-27B-CyberSecurity-Qwen3.8"})
+    args = VllmRuntime(config).server_args()
+    assert args[args.index("--reasoning-parser") + 1] == "deepseek_r1"
+
+
+def test_auto_leaves_reasoning_off_for_a_plain_model(config):
+    args = VllmRuntime(config).server_args()  # fixture model.id is an unknown fine-tune
+    assert "--reasoning-parser" not in args
+
+
+def test_explicit_reasoning_parser_overrides_the_guess(write_config):
+    config = write_config(
+        model={"id": "xtools-at/Qwensploit-V2-27B-CyberSecurity-Qwen3.8"},
+        runtime={"reasoning_parser": "qwen3"},
+    )
+    args = VllmRuntime(config).server_args()
+    assert args[args.index("--reasoning-parser") + 1] == "qwen3"
+
+
+def test_reasoning_off_never_passes_the_flag(write_config):
+    config = write_config(
+        model={"id": "xtools-at/Qwensploit-V2-27B-CyberSecurity-Qwen3.8"},
+        runtime={"reasoning": "off"},
+    )
+    args = VllmRuntime(config).server_args()
+    assert "--reasoning-parser" not in args
 
 
 def test_auto_enables_tool_calling_for_a_recognized_model(write_config):
