@@ -191,6 +191,26 @@ class RuntimeConfigSection(_Base):
         return v
 
     tool_call_parser: Optional[str] = None
+
+    # A "thinking" model streams its reasoning before its answer. vLLM's
+    # --reasoning-parser splits that reasoning into reasoning_content and leaves
+    # content clean (what agents want); without it the <think> block leaks into
+    # every answer, including Claude Code's through the gateway.
+    #   auto -> guess a --reasoning-parser from model.id, enable if recognized
+    #   off  -> never pass the reasoning flag (raw content, think included)
+    reasoning: Literal["auto", "off"] = "auto"
+
+    @field_validator("reasoning", mode="before")
+    @classmethod
+    def _reasoning_yaml_bool(cls, v: Any) -> Any:
+        # The YAML 1.1 "Norway problem" again: a bare on/off is a boolean.
+        if v is True:
+            return "auto"
+        if v is False:
+            return "off"
+        return v
+
+    reasoning_parser: Optional[str] = None
     # MCP server vLLM should route Responses-API tool calls to server-side
     # (a URL, or "demo" for vLLM's bundled demo server). Leave unset to let
     # the calling agent frameworks execute their own tools client-side.

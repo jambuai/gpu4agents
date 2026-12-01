@@ -4,6 +4,11 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.15.4] - 2026-12-01
+
+### Added
+- **`gpu` serves a thinking model with vLLM's reasoning parser, so its chain of thought stops leaking into every answer.** A reasoning model streams its thinking and then its answer; without `--reasoning-parser` vLLM leaves both in `message.content`, so an OpenAI client and Claude Code (through the gateway) both see a `</think>` block in front of the answer. `runtime.reasoning` now defaults to `auto`: for a recognized thinking model (Qwen3.x point-releases such as Qwensploit, DeepSeek-R1, QwQ, dash-versioned Qwen3) it passes the matching parser, so `content` comes back clean and tool calling still works. Override with `runtime.reasoning_parser`, or turn it off with `runtime.reasoning: off`. Confirmed on Qwensploit-V2-27B: with `deepseek_r1`, Claude Code's answers and the OpenAI `content` are clean and the Write tool still fires.
+
 ## [0.15.3] - 2026-12-01
 
 ### Fixed

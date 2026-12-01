@@ -20,6 +20,7 @@ import re
 from typing import Any, Optional
 
 from ..core.models import ValidationResult
+from ..core.reasoning_parsers import guess_reasoning_parser
 from ..core.tool_parsers import guess_tool_call_parser  # noqa: F401 (re-exported)
 from .base import (
     FETCH_MODEL_TOKEN,
@@ -51,6 +52,8 @@ _MANAGED_VLLM_FLAGS = frozenset(
         "enable_auto_tool_choice",
         "tool-call-parser",
         "tool_call_parser",
+        "reasoning-parser",
+        "reasoning_parser",
         "tool-server",
         "tool_server",
     }
@@ -174,6 +177,14 @@ class VllmRuntime(ModelRuntime):
             return cfg.tool_call_parser
         return guess_tool_call_parser(self.config.model.id)
 
+    def resolve_reasoning_parser(self) -> "str | None":
+        cfg = self.config.runtime
+        if cfg.reasoning == "off":
+            return None
+        if cfg.reasoning_parser:
+            return cfg.reasoning_parser
+        return guess_reasoning_parser(self.config.model.id)
+
     def server_args(self) -> list[str]:
         cfg = self.config
         args: list[str] = [
@@ -208,6 +219,11 @@ class VllmRuntime(ModelRuntime):
         parser = self.resolve_tool_call_parser()
         if parser:
             args += ["--enable-auto-tool-choice", "--tool-call-parser", parser]
+        # A thinking model needs its reasoning split out, or the <think> block
+        # leaks into content for every client (the OpenAI API and Claude Code).
+        reasoning_parser = self.resolve_reasoning_parser()
+        if reasoning_parser:
+            args += ["--reasoning-parser", reasoning_parser]
         if cfg.runtime.tool_server:
             # Lets /v1/responses execute MCP tools server-side instead of the
             # calling agent framework doing it client-side.
@@ -369,4 +385,6 @@ class VllmRuntime(ModelRuntime):
     def describe(self) -> str:
         parser = self.resolve_tool_call_parser()
         tools = f", tools={parser}" if parser else ""
-        return f"vLLM :{self.config.runtime.port} ({self.config.model.id}{tools})"
+        reasoning = self.resolve_reasoning_parser()
+        thinking = f", reasoning={reasoning}" if reasoning else ""
+        return f"vLLM :{self.config.runtime.port} ({self.config.model.id}{tools}{thinking})"
