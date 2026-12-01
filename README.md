@@ -178,6 +178,7 @@ A full example is [`gpu.example.yaml`](gpu.example.yaml). `gpu ls` shows every m
 
 ## Docs
 
+- [Claude Code on your own model, step by step (pt-BR)](docs/RUNBOOK.md)
 - [Letting a coding agent rent GPUs (Claude Code, Codex, Gemini CLI, Cursor, Claude Desktop)](docs/AGENTS.md)
 - [Integrating into an application (any language)](docs/INTEGRATION.md)
 - [Running your own code as a job](JOBS.md)

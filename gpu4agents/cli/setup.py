@@ -13,6 +13,7 @@ from typing import Optional
 
 from ..core.config import (
     CUSTOM_CONFIG_TEMPLATE,
+    CLAUDE_GATEWAY_BLOCK,
     DEFAULT_CONFIG_TEMPLATE,
     DEFAULT_CONFIG_TEMPLATE_FLAT,
     CONFIG_FILENAMES,
@@ -59,6 +60,14 @@ def init_command(
     ),
     min_vram_gb: Optional[int] = typer.Option(
         None, "--min-vram-gb", help="Minimum GPU memory to rent (default 24, or sized from the model)."
+    ),
+    claude: bool = typer.Option(
+        False,
+        "--claude",
+        help=(
+            "Ready for Claude Code (`gpu claude`): a gateway that translates its Anthropic "
+            "requests for vLLM, and a 32k context window that fits its prompt and tools."
+        ),
     ),
     force: bool = typer.Option(False, "--force", help="Overwrite an existing config file."),
     allow_temp: bool = typer.Option(
@@ -124,6 +133,9 @@ def init_command(
     if flat and engine not in ("auto", "vllm"):
         console.print(Text("! only a vllm config can be --flat; drop --flat", style="yellow"))
         raise typer.Exit(2)
+    if claude and (flat or engine not in ("auto", "vllm")):
+        console.print(Text("! --claude needs a chat model on vllm in gpu.yaml: drop --flat and --engine", style="yellow"))
+        raise typer.Exit(2)
     model_given = ctx.get_parameter_source("model") is not None and (
         ctx.get_parameter_source("model").name != "DEFAULT"
     )
@@ -176,6 +188,13 @@ def init_command(
     else:
         target = Path.cwd() / CONFIG_FILENAMES[0]  # gpu.yaml
         content = DEFAULT_CONFIG_TEMPLATE.format(model_id=model)
+    if claude:
+        if engine != "vllm":
+            console.print(Text(f"! --claude needs a chat model; {model} is served by {engine}", style="yellow"))
+            raise typer.Exit(2)
+        content = content.replace("context_length: 16384\n", "context_length: 32768\n", 1)
+        content = content.replace("    engine: vllm\n", "    engine: vllm\n    tool_calling: auto\n", 1)
+        content += CLAUDE_GATEWAY_BLOCK
     content = content.replace("min_vram_gb: 24\n", f"min_vram_gb: {vram}\n", 1)
     content = content.replace(f"{indent}name: vast\n", provider_block, 1)
 
@@ -225,6 +244,8 @@ def init_command(
         )
     login = f"gpu login --provider {provider}"
     console.print(f"next: {login} && gpu validate")
+    if claude:
+        console.print("then: gpu offers, gpu setup --offer <id>, and gpu claude")
     if engine == "none":
         console.print("then: gpu job run -- python your_script.py   (see `gpu job --help`)")
     elif engine == "hf":

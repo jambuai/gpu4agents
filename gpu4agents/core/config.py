@@ -880,6 +880,17 @@ gpu_runtime:
     max_session_cost_usd: 5.00
 """
 
+# Appended by `gpu init --claude`: the local endpoint `gpu claude` points Claude Code at.
+CLAUDE_GATEWAY_BLOCK = """
+  # Claude Code speaks Anthropic's /v1/messages; the gateway translates it to
+  # vLLM's /v1/chat/completions (tool calls included) on 127.0.0.1 and follows
+  # the machine across re-rents. `gpu claude` starts it and launches Claude Code.
+  gateway:
+    enabled: true
+    adapter: anthropic-openai
+    listen: 127.0.0.1:18090
+"""
+
 # A machine that serves no model and only runs jobs (`gpu init --jobs`).
 JOBS_CONFIG_TEMPLATE = """\
 # gpu.yaml - shared across Jambu.ai Lab sub-projects. This tool only reads

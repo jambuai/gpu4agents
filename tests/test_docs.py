@@ -12,7 +12,7 @@ from gpu4agents.core import events
 from gpu4agents.cli.queue import queue_app
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 
 
 def _read(*parts: str) -> str:
@@ -44,12 +44,12 @@ def test_every_queue_mcp_tool_is_on_the_docs_page():
     assert [t for t in tools if t not in page] == []
 
 
-def test_the_version_is_0_14_0_everywhere():
+def test_the_version_is_the_same_everywhere():
     assert __version__ == VERSION
     assert f'version = "{VERSION}"' in _read("pyproject.toml")
     for manifest in (".claude-plugin/plugin.json", ".cursor-plugin/plugin.json"):
         assert json.loads(_read(*manifest.split("/")))["version"] == VERSION
-    assert f"## [{VERSION}] - 2026-11-12" in _read("CHANGELOG.md")
+    assert f"## [{VERSION}] - " in _read("CHANGELOG.md")
     assert f"v{VERSION}" in _read("site", "web", "docs", "index.html")
     skill = _read("gpu4agents", "agent", "skill", "SKILL.md")
     assert f"prints {VERSION} or later" in skill

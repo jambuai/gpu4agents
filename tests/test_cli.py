@@ -660,3 +660,33 @@ def test_init_does_not_clobber_an_existing_claude_md(tmp_path, monkeypatch):
     (tmp_path / "CLAUDE.md").write_text("MINE\n")
     assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
     assert (tmp_path / "CLAUDE.md").read_text() == "MINE\n"
+
+
+def test_init_claude_writes_a_project_claude_code_can_use(tmp_path, monkeypatch):
+    # `gpu init --claude`: a gateway that speaks Claude Code's Anthropic wire to
+    # vLLM's OpenAI routes, and a window that fits Claude Code's own prompt.
+    from gpu4agents.core.config import load_config
+    from gpu4agents.cli.claude import claude_env
+
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "--model", "org/model", "--engine", "vllm", "--claude"])
+    assert result.exit_code == 0, result.stdout
+    assert "gpu claude" in result.stdout
+    config = load_config(tmp_path / "gpu.yaml")
+    assert config.gateway.adapter == "anthropic-openai"
+    assert config.gateway.listen_host_port == ("127.0.0.1", 18090)
+    assert config.runtime.context_length >= 32768
+    assert config.runtime.tool_calling == "auto"
+    env = claude_env(config)
+    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:18090"
+    assert int(env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"]) < config.runtime.context_length
+    assert runner.invoke(app, ["validate", "--offline"]).exit_code == 0
+
+
+def test_init_claude_needs_a_chat_model(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for engine in ("hf", "custom", "none"):
+        result = runner.invoke(app, ["init", "--model", "org/model", "--engine", engine, "--claude", "--force"])
+        assert result.exit_code == 2, (engine, result.stdout)
+    result = runner.invoke(app, ["init", "--model", "org/model", "--engine", "vllm", "--claude", "--flat"])
+    assert result.exit_code == 2
