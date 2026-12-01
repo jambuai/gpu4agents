@@ -1,8 +1,8 @@
 # Runbook: do zero ao Claude Code rodando num modelo seu
 
-São 7 passos e uns 20 minutos, a maior parte esperando o primeiro boot do modelo. No fim, o Claude Code conversa com um modelo open-weights numa GPU que você alugou. Ele fala com a GPU por um endpoint local em `127.0.0.1:18090`, o `gpu gateway`, que nós construímos para traduzir o protocolo da Anthropic para o do vLLM. Depois de 15 minutos sem uso, a máquina sai do ar sozinha. O aluguel corre enquanto ela estiver de pé, e o passo 7 desliga tudo.
+São 8 passos e uns 20 minutos. Na nossa rodada de validação, a máquina ficou pronta em 5 min 30 s numa RTX 3090 a $0,217/h. No fim, o Claude Code conversa com um modelo open-weights numa GPU que você alugou. Ele fala com a GPU por um endpoint local em `127.0.0.1:18090`, o `gpu gateway`, que nós construímos para traduzir o protocolo da Anthropic para o do vLLM. Depois de 15 minutos sem uso, a máquina sai do ar sozinha. O aluguel corre enquanto ela estiver de pé, e o passo 7 desliga tudo.
 
-Precisa de Linux ou macOS (no Windows, WSL), `curl`, uma conta num provedor de GPU (Vast.ai, RunPod ou Lambda) e o Claude Code instalado e logado.
+Precisa de Linux ou macOS (no Windows, WSL), `curl`, uma conta num provedor de GPU (Vast.ai, RunPod ou Lambda) com algum crédito, uma conta gratuita no Hugging Face e o Claude Code instalado. Não precisa de conta da Anthropic: o modelo é seu.
 
 ## 1. Instalar
 
@@ -10,32 +10,35 @@ Precisa de Linux ou macOS (no Windows, WSL), `curl`, uma conta num provedor de G
 curl -fsSL https://gpu4agents.jambu.ai/install.sh | sh -s -- --agent claude
 ```
 
-Abra um terminal novo e confira: `gpu --version` mostra 0.15.0 ou mais. Se `gpu` rodar outra coisa (o plugin git do Oh My Zsh faz `gpu` virar `git push upstream`), use `gpu4agents` no lugar de `gpu` em todos os passos.
+Abra um terminal novo e confira: `gpu --version` mostra 0.15.1 ou mais. Se `gpu` rodar outra coisa (o plugin git do Oh My Zsh faz `gpu` virar `git push upstream`), use `gpu4agents` no lugar de `gpu` em todos os passos.
 
-## 2. Conectar a conta do provedor
+## 2. Conectar as contas
+
+Rode estes comandos no seu terminal, um de cada vez, e não no chat de um agente: a chave entra num campo oculto.
 
 ```bash
-gpu login           # escolhe o provedor e guarda a chave em ~/.gpu/credentials
-gpu login --check   # saída 0 = conectado
+gpu login        # escolha o provedor e cole a chave dele
+gpu login --hf   # cole um token do Hugging Face (tipo Read): https://huggingface.co/settings/tokens
+gpu login --check
 ```
 
-A chave fica na sua máquina.
+O `--check` confirma as duas contas e mostra o saldo, por exemplo `Vast.ai is connected`, `Credit: $1.61` e `Hugging Face: connected as <seu-usuário>`. As chaves ficam em `~/.gpu/credentials`, na sua máquina. O token do Hugging Face libera modelos gated, como o Llama, desde que você aceite a licença na página do modelo.
 
 ## 3. Escolher o modelo e criar o projeto
 
 O Claude Code usa ferramentas o tempo todo, então o modelo precisa de *tool calling*:
 
 ```bash
-gpu inspect-model Qwen/Qwen2.5-7B-Instruct
+gpu inspect-model huihui-ai/Qwen2.5-7B-Instruct-abliterated-v2
 ```
 
-A saída traz a VRAM sugerida, o contexto nativo e a linha `tool calling`. Se essa linha vier vazia, escolha outro modelo. Para um modelo gated (Llama, por exemplo), exporte `HF_TOKEN` antes deste passo e do `setup`.
+A saída traz a VRAM sugerida (22 GB aqui), o contexto nativo (32768) e a linha `tool calling` (`hermes`). Se essa linha vier vazia, escolha outro modelo. Usamos este Qwen 7B "abliterated" porque ele não tem a camada de recusa: responde o que um modelo comercial costuma suavizar ou recusar.
 
 Crie o projeto numa pasta sua. Em `/tmp` o projeto se perde e a máquina fica órfã, cobrando.
 
 ```bash
 mkdir meu-modelo && cd meu-modelo
-gpu init --model Qwen/Qwen2.5-7B-Instruct --claude
+gpu init --model huihui-ai/Qwen2.5-7B-Instruct-abliterated-v2 --claude
 gpu validate
 ```
 
@@ -60,7 +63,15 @@ Anote o número da coluna `OFFER`. Uma sessão do Claude Code cobra pelo tempo d
 gpu setup --offer 62480528
 ```
 
-O `--offer` aluga só aquela placa, pelo preço cotado ou menos. Na primeira vez o comando espera de 5 a 15 minutos, entre baixar os pesos e subir o vLLM. Se você interromper com Ctrl-C, `gpu setup` de novo retoma a mesma máquina; não crie outro projeto.
+O `--offer` aluga só aquela placa, pelo preço cotado ou menos. A cada 15 segundos o comando mostra o que o vLLM está fazendo:
+
+```text
+  starting 247s (gives up in 352s) | Starting torch.compile
+  starting 280s (gives up in 319s) | Capturing CUDA graphs (FULL): 40%
++ runtime ready: http://151.237.25.16:22363
+```
+
+Se o modelo não subir, o `gpu` guarda o log do servidor em `.gpu/logs/setup-failure-<id>.log`, mostra as últimas linhas e destrói a máquina para não cobrar. Na validação, um host ruim falhou assim e o segundo subiu em 5 minutos: rode `gpu offers` e `gpu setup --offer <id>` de novo com outra oferta. Se você interromper com Ctrl-C, `gpu setup` retoma a mesma máquina; não crie outro projeto.
 
 ## 6. Abrir o Claude Code
 
@@ -70,14 +81,33 @@ Na pasta do projeto:
 gpu claude
 ```
 
-O `gpu claude` sobe o gateway se ele não estiver rodando. Depois abre o `claude` apontado para o modelo, com a janela e o limite de saída que cabem nele. Argumentos depois de `gpu claude` vão direto para o `claude` (por exemplo, `gpu claude -p "explique este repo"`).
+O `gpu claude` sobe o gateway se ele não estiver rodando. Depois abre o `claude` apontado para o modelo, com a janela e o limite de saída que cabem nele. Opções depois de `gpu claude` vão direto para o `claude`. Sem tela, para scripts e agentes:
+
+```bash
+gpu claude -p "Crie work/notas.md com um resumo deste projeto" --permission-mode acceptEdits
+```
+
+Na validação, essa chamada criou o arquivo pela ferramenta Write do Claude Code, servida pelo modelo da GPU, em 14,7 s.
 
 No Linux, `gpu gateway install` deixa o gateway como serviço do systemd, para ele subir sozinho e sobreviver a reboot. No macOS, o `gpu claude` cuida disso a cada vez.
 
-## 7. Desligar
+## 7. Usar a mesma GPU por qualquer ferramenta OpenAI
+
+O modelo também atende pela API da OpenAI, para LangChain, Open WebUI, scripts seus ou qualquer cliente compatível:
 
 ```bash
-gpu destroy    # para de cobrar; baixa antes qualquer resultado de job pendente
+eval "$(gpu env)"   # define OPENAI_BASE_URL, OPENAI_API_KEY e JAMBU_MODEL_ID
+curl -s $OPENAI_BASE_URL/chat/completions \
+  -H "Authorization: Bearer $OPENAI_API_KEY" -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$JAMBU_MODEL_ID\",\"messages\":[{\"role\":\"user\",\"content\":\"oi\"}]}"
+```
+
+A chave é da máquina e muda a cada aluguel; rode `gpu env` de novo depois de um novo `setup`.
+
+## 8. Desligar
+
+```bash
+gpu destroy    # pede confirmação (--yes pula); baixa antes qualquer resultado de job pendente
 gpu ls         # confirme que não sobrou nada rodando ou parado na conta
 ```
 
@@ -88,7 +118,8 @@ Se você esquecer, o watchdog tira a máquina do ar depois de 15 minutos sem uso
 | Sintoma | O que fazer |
 | --- | --- |
 | `gpu login --check` sai com 5 | Conta não conectada: `gpu login` |
-| `gpu setup` falha no boot | `gpu logs` mostra o log do vLLM. Os casos comuns são arquitetura sem suporte e VRAM curta |
+| `Vast.ai did not accept this key` | A chave foi copiada errada: copie de novo em https://cloud.vast.ai/manage-keys/ e rode `gpu login` |
+| `gpu setup` falha no boot | Leia `.gpu/logs/setup-failure-<id>.log`. Host ruim: tente outra oferta. Arquitetura sem suporte ou VRAM curta: troque o modelo ou a placa |
 | Claude Code recebe 503 ou `upstream unreachable` | A máquina saiu do ar por ociosidade. `gpu status` confirma; `gpu offers` e `gpu setup --offer <id>` sobem outra |
 | `cannot bind 127.0.0.1:18090` | A porta está ocupada: troque `gateway.listen` no `gpu.yaml` |
 | Ferramentas não disparam | `gpu status` mostra `tools=<parser>`. Ajuste `runtime.tool_call_parser` e rode `gpu setup --recreate` |

@@ -217,7 +217,7 @@ class RunpodProvider(GPUProvider):
             if balance <= 0:
                 result.error(f"the RunPod account has no credit (balance {balance})", "account")
             elif balance < 5:
-                result.warn(f"the RunPod balance is low ({balance})", "account")
+                result.warn(f"the RunPod balance is low (${float(balance):.2f})", "account")
         spec = self._preview(config)
         try:
             offers = self.find_offers(spec, limit=5)

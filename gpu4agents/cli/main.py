@@ -95,7 +95,10 @@ app.command("adopt")(lifecycle.adopt_command)
 app.command("login")(account.login_command)
 app.command("ls")(account.ls_command)
 app.command("sweep")(account.sweep_command)
-app.command("claude")(claude_cli.claude_command)
+app.command(
+    "claude",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "help_option_names": []},
+)(claude_cli.claude_command)
 app.command("mcp")(agent_cli.mcp_command)
 app.add_typer(agent_cli.agent_app, name="agent")
 app.add_typer(gateway.gateway_app, name="gateway")

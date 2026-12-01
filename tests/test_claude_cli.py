@@ -40,3 +40,21 @@ def test_claude_env_uses_served_name_when_set():
     env = claude_env(cfg)
     assert env["ANTHROPIC_MODEL"] == "cyber"
     assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:18080"
+
+
+def test_gpu_claude_passes_claude_options_through(tmp_path, monkeypatch):
+    # `gpu claude -p "..." --permission-mode acceptEdits` must reach claude untouched.
+    from typer.testing import CliRunner
+    from gpu4agents.cli import claude as cc
+    from gpu4agents.cli.main import app
+
+    monkeypatch.chdir(tmp_path)
+    assert CliRunner().invoke(app, ["init", "--model", "org/m", "--engine", "vllm", "--claude"]).exit_code == 0
+    seen = {}
+    monkeypatch.setattr(cc, "_ensure_gateway", lambda *a: None)
+    monkeypatch.setattr(cc.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(cc.os, "execve", lambda path, argv, env: seen.update(argv=argv, env=env))
+    result = CliRunner().invoke(app, ["claude", "-p", "hi", "--permission-mode", "acceptEdits"])
+    assert result.exit_code == 0, result.stdout
+    assert seen["argv"] == ["/bin/claude", "-p", "hi", "--permission-mode", "acceptEdits"]
+    assert seen["env"]["ANTHROPIC_AUTH_TOKEN"]

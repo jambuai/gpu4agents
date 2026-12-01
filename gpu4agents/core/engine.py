@@ -1071,9 +1071,36 @@ class Engine:
                 bad_hosts.mark(self.provider.name, host_id, exc.reason)
         return True
 
+    def _runtime_tail(self, state: RuntimeState, limit: int) -> list[str]:
+        """The model server's last log lines from the watchdog, or [] (never raises)."""
+        try:
+            client = self.beacon(state)
+            return list(client.logs("runtime", limit)) if client is not None else []
+        except Exception:  # noqa: BLE001 - best effort, for progress and post-mortems
+            return []
+
+    def _keep_failure_log(self, state: RuntimeState) -> None:
+        """Save the server log before the machine (and the log) is destroyed."""
+        tail = self._runtime_tail(state, 300)
+        if not tail:
+            return
+        path = Path(self.store.logs_dir) / f"setup-failure-{state.instance_id}.log"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("\n".join(tail) + "\n")
+        except OSError:
+            path = None
+        self.echo("! the model server's last lines:")
+        for line in tail[-15:]:
+            self.echo(f"    {line[:200]}")
+        if path is not None:
+            self.echo(f"  full log: {path}")
+
     def _fail_setup(self, state: RuntimeState, exc: BaseException) -> None:
         cfg = self.config
         self.events.emit(ev.SETUP_FAILED, error=str(exc), error_type=type(exc).__name__)
+        if state.instance_id:
+            self._keep_failure_log(state)
         if cfg.lifecycle.cleanup_on_setup_failure and state.instance_id:
             self.echo(f"! setup failed, cleaning up instance {state.instance_id}")
             try:
@@ -1415,11 +1442,16 @@ class Engine:
                 client = self.beacon(state)
                 if client is not None:
                     client.try_request("POST", "/activity")
-            if time.time() - last_echo >= 30:
+            if time.time() - last_echo >= 15:
                 last_echo = time.time()
+                # Say what the server is doing (downloading, loading, compiling),
+                # not only that it is not up yet.
+                tail = self._runtime_tail(state, 20)
+                doing = next((line for line in reversed(tail) if line.strip()), "")
+                doing = " ".join(doing.split())[-110:] if doing else f"last probe: {detail}"
                 self.echo(
-                    f"  still starting ({int(time.time() - started)}s elapsed, "
-                    f"{int(remaining)}s left, last probe: {detail})"
+                    f"  starting {int(time.time() - started)}s "
+                    f"(gives up in {int(remaining)}s) | {doing}"
                 )
 
         def _abort() -> Optional[str]:

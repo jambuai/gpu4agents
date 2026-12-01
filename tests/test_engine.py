@@ -574,7 +574,8 @@ def test_a_dead_model_server_aborts_setup_with_its_log_and_cleans_up(engine, mon
     message = str(caught.value)
     assert "model server process exited" in message
     assert "NVIDIA driver on your system is too old" in message
-    assert watchdog.log_requests == [("runtime", 30)]
+    assert watchdog.log_requests[0] == ("runtime", 30)
+    assert ("runtime", 300) in watchdog.log_requests  # kept before the cleanup
     # cleanup_on_setup_failure: the dead instance is not left billing
     assert any(call[0] == "destroy" for call in engine.provider.calls)
     assert engine.store.load().instance_id is None

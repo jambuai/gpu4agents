@@ -160,7 +160,14 @@ class VastClient:
     # -- account ------------------------------------------------------------
 
     def whoami(self) -> dict:
-        data = self.request("GET", "/users/current/")
+        try:
+            data = self.request("GET", "/users/current/")
+        except VastNotFound as exc:
+            # Vast answers 404 here, not 401, when the key is wrong.
+            raise AuthenticationError(
+                "Vast.ai did not accept this key. Copy it again from "
+                "https://cloud.vast.ai/manage-keys/ and run `gpu login`"
+            ) from exc
         return data if isinstance(data, dict) else {}
 
     # -- offers -------------------------------------------------------------

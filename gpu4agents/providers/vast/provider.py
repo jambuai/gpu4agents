@@ -226,7 +226,7 @@ class VastProvider(GPUProvider):
                 if float(balance) <= 0:
                     result.error(f"vast.ai account has no credit (balance {balance})", "account")
                 elif float(balance) < 5:
-                    result.warn(f"vast.ai balance is low ({balance})", "account")
+                    result.warn(f"vast.ai balance is low (${float(balance):.2f})", "account")
             except (TypeError, ValueError):
                 pass
 

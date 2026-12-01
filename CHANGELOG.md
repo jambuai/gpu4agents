@@ -4,6 +4,18 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-01
+
+### Added
+- **`gpu login --hf`** saves a Hugging Face token in `~/.gpu/credentials` after checking it with Hugging Face, and `gpu login --check` shows whether one is there. Gated models no longer need an `export`.
+- **`gpu setup` says what the model server is doing.** Every 15 s it prints the last line of the server's log (download, `torch.compile`, CUDA graphs) instead of "still starting".
+
+### Fixed
+- **A failed setup keeps the server's log.** The machine was destroyed with its log, so `gpu logs` had nothing to read; the log is now saved to `.gpu/logs/setup-failure-<id>.log` and its last lines printed before the cleanup.
+- `gpu claude -p "..." --permission-mode ...` passes options through to `claude` (it rejected `-p`), and needs no Claude account: it sends a placeholder credential the gateway drops.
+- A wrong Vast.ai key says the key was rejected, not `object not found: GET /users/current/`.
+- `gpu setup` on a project made with `--claude` ends with `next: gpu claude`; `gpu init` asks for `gpu login` only when no account is connected; the low-balance warning prints dollars.
+
 ## [0.15.0] - 2026-12-01
 
 ### Added

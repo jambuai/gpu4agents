@@ -111,5 +111,9 @@ def claude_command(
         raise typer.Exit(127)
 
     env = {**os.environ, **claude_env(config)}
+    # The model is yours, not Anthropic's: no Claude account is needed. The gateway
+    # drops whatever credential Claude Code sends, so a placeholder skips its login.
+    if not env.get("ANTHROPIC_API_KEY"):
+        env.setdefault("ANTHROPIC_AUTH_TOKEN", "gpu4agents-local")
     argv = [claude_bin, *(args or [])]
     os.execve(claude_bin, argv, env)  # replace this process with Claude Code
