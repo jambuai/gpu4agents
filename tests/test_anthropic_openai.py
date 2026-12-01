@@ -73,6 +73,54 @@ def test_assistant_tool_use_becomes_tool_calls():
     assert json.loads(msg["tool_calls"][0]["function"]["arguments"]) == {"cmd": "ls"}
 
 
+def test_midconversation_system_message_folds_into_the_leading_system():
+    # Claude Code injects role:"system" turns mid-conversation ("mid-conversation
+    # system turns"). As a string they used to reach the backend as a system
+    # message at a non-zero index, and a strict chat template (Qwen and others)
+    # rejects that with "System message must be at the beginning." Fold it into
+    # the single leading system message instead.
+    out = messages_to_chat({
+        "model": "m", "max_tokens": 1,
+        "system": "You are helpful.",
+        "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "hello"},
+            {"role": "system", "content": "ToolSearch is no longer available."},
+            {"role": "user", "content": "go on"},
+        ],
+    })
+    roles = [m["role"] for m in out["messages"]]
+    assert roles == ["system", "user", "assistant", "user"]
+    assert out["messages"][0]["content"] == "You are helpful.\n\nToolSearch is no longer available."
+
+
+def test_midconversation_system_as_block_list_also_folds_not_demoted_to_user():
+    # The same reminder arriving as a text-block list must fold too, not become
+    # a stray user turn.
+    out = messages_to_chat({
+        "model": "m", "max_tokens": 1,
+        "system": "Base.",
+        "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "system", "content": [{"type": "text", "text": "Reminder."}]},
+        ],
+    })
+    assert [m["role"] for m in out["messages"]] == ["system", "user"]
+    assert out["messages"][0]["content"] == "Base.\n\nReminder."
+
+
+def test_midconversation_system_with_no_top_level_system_still_leads():
+    out = messages_to_chat({
+        "model": "m", "max_tokens": 1,
+        "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "system", "content": "A rule."},
+        ],
+    })
+    assert out["messages"][0] == {"role": "system", "content": "A rule."}
+    assert [m["role"] for m in out["messages"]] == ["system", "user"]
+
+
 def test_user_tool_result_becomes_tool_message():
     out = messages_to_chat({
         "model": "m", "max_tokens": 1,

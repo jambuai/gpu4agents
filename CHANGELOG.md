@@ -4,6 +4,11 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-01
+
+### Fixed
+- **The `anthropic-openai` gateway folds mid-conversation system turns into the leading system message, so Claude Code no longer 400s mid-session.** Claude Code sends system rules not only up front but as `role:"system"` turns inside the conversation ("mid-conversation system turns", e.g. "ToolSearch is no longer available"). The adapter passed a string one straight through as an OpenAI system message at a non-zero index, and a strict chat template (Qwen3.x and others) rejects that with `400 System message must be at the beginning`; a block-list one was silently demoted to a user turn. Every system turn, string or block list, now folds into the single leading system message the backend expects.
+
 ## [0.15.2] - 2026-12-01
 
 ### Fixed

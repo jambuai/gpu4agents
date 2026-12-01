@@ -134,19 +134,34 @@ def messages_to_chat(body: dict) -> dict:
     out: dict[str, Any] = {}
     if "model" in body:
         out["model"] = body["model"]
-    messages: list[dict] = []
-    system = _system_text(body.get("system"))
-    if system:
-        messages.append({"role": "system", "content": system})
+    # Claude Code sends the system prompt both top-level and, mid-conversation,
+    # as role:"system" turns in messages[]. An OpenAI backend wants exactly one
+    # system message at the front; a strict chat template (Qwen and others)
+    # rejects a system message anywhere else ("System message must be at the
+    # beginning"). Collect every system turn and fold them into one leading
+    # message, keeping the rest of the turns in order.
+    system_parts: list[str] = []
+    top = _system_text(body.get("system"))
+    if top:
+        system_parts.append(top)
+    convo: list[dict] = []
     for msg in body.get("messages", []):
         role = msg.get("role")
         content = msg.get("content")
-        if isinstance(content, str):
-            messages.append({"role": role, "content": content})
+        if role == "system":
+            text = _system_text(content)
+            if text:
+                system_parts.append(text)
+        elif isinstance(content, str):
+            convo.append({"role": role, "content": content})
         elif role == "assistant":
-            messages.append(_assistant_blocks(content or []))
+            convo.append(_assistant_blocks(content or []))
         else:  # user (and any non-assistant) role
-            messages.extend(_user_blocks(content or []))
+            convo.extend(_user_blocks(content or []))
+    messages: list[dict] = []
+    if system_parts:
+        messages.append({"role": "system", "content": "\n\n".join(system_parts)})
+    messages.extend(convo)
     out["messages"] = messages
 
     if "max_tokens" in body:
