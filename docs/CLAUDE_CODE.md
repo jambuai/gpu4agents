@@ -6,8 +6,10 @@ could not otherwise use. One `gpu.yaml` is the whole configuration.
 
 ## Turnkey
 
+Step by step, from install to shutdown: [RUNBOOK.md](RUNBOOK.md).
+
 ```bash
-cd my-project                 # holds gpu.yaml
+gpu init --model <hf-repo> --claude   # gateway + 32k window, ready for gpu claude
 gpu setup                     # provision the GPU, serve the model, start nothing else
 gpu claude                    # launch Claude Code wired to the model
 # ... work ...

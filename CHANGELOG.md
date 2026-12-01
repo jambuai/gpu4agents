@@ -4,7 +4,14 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-01
+
 ### Added
+- **`gpu claude`: Claude Code on your own model, in one command.** It reads `gpu.yaml`, starts the gateway if it is not listening, and launches `claude` with the base URL, the model for every alias, the context window (`runtime.context_length`) and an output cap that fits in it. Arguments after `gpu claude` go to `claude`. Guide: [docs/CLAUDE_CODE.md](docs/CLAUDE_CODE.md); step by step: [docs/RUNBOOK.md](docs/RUNBOOK.md).
+- **`gpu init --claude`** writes a project `gpu claude` can use as is: a gateway on `127.0.0.1:18090` with the `anthropic-openai` adapter, `tool_calling: auto` and a 32k window (the default 16k does not hold Claude Code's own prompt and tools).
+- **`runtime.engine: llama`**: GGUF models on `llama-server`, under the same lifecycle as vLLM (health, the watchdog's activity probe, per-machine key).
+- **Gateway adapter `anthropic-openai`**: Anthropic `/v1/messages` in, OpenAI `/v1/chat/completions` out, and the answer back, streaming and tool calls included. Any OpenAI-only backend can now serve Claude Code.
+- `gpu init` also writes a project skeleton: `CLAUDE.md`, `scripts/` and `work/`.
 - **Setup picks hosts that can download the model fast, and llama.cpp gets its weights over 32 connections.** In the lab's own setups on Vast, a 27B model took a median of 9.3 minutes to serve and a 26.6 GB GGUF 17 minutes, nearly all of it downloading weights. A benchmark on two rented hosts (2026-11-21, [benchmarks/fetch-rate](benchmarks/fetch-rate/)) found two causes:
   - The host's link, for everything. The same 55.6 GB took 494 s on an 864 Mbps host and 52 s on an 8 Gbps one. For `vllm` and `llama`, `setup` now raises Vast's `min_inet_down_mbps` so the weights can arrive in about 90 s (up to 5000 Mbps). That day it did not change the cheapest 80 GB offer.
   - llama.cpp's single connection. Its `-hf` download ran at 119 MB/s on the fast host. With `runtime.fetch: auto`, the watchdog now downloads a llama model's GGUF, and its vision projector when the repo has one, over 32 connections before the server starts (446 MB/s on the same host), and starts `llama-server -m`. A host that downloads slower than `health.fetch_min_mbps` (200) for `health.fetch_slow_timeout` (2m) is replaced like a stalled image pull. If the fetcher cannot help, the server downloads as before.
