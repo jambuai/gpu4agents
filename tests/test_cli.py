@@ -705,3 +705,18 @@ def test_vast_wrong_key_says_the_key_was_rejected(monkeypatch):
         assert "did not accept this key" in str(exc)
     else:
         raise AssertionError("expected AuthenticationError")
+
+
+def test_init_sizes_the_gpu_for_a_vllm_model(tmp_path, monkeypatch):
+    # A 27B bf16 model must not get the 24 GB default: setup would rent a card it cannot boot on.
+    from gpu4agents.cli import setup as s
+    from gpu4agents.core.config import load_config
+    import gpu4agents.core.model_inspect as mi
+
+    monkeypatch.setattr(mi, "fetch_hf_api_metadata", lambda *a, **k: {
+        "pipeline_tag": "text-generation", "library_name": "transformers",
+        "safetensors": {"total": 27_360_000_000}})
+    monkeypatch.delenv("GPU_NO_MODEL_CARD", raising=False)
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/big", "--claude"]).exit_code == 0
+    assert load_config(tmp_path / "gpu.yaml").compute.gpu.min_vram_gb >= 72

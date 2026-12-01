@@ -4,6 +4,11 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-01
+
+### Fixed
+- **`gpu init` sizes the GPU for a vLLM model from its weights.** It wrote the 24 GB default for every chat model, so `gpu setup` on a 27B (needs ~74 GB) would rent a card it cannot boot on. It now reads the weight size from the model card, the same floor `gpu inspect-model` prints.
+
 ## [0.15.1] - 2026-12-01
 
 ### Added
