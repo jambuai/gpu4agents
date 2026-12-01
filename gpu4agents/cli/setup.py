@@ -283,7 +283,7 @@ def detect_serving(model: str, model_given: bool) -> tuple[str, Optional[str], O
         sized = max(8, int(total * 2 / 1e9 * 1.3 + 2.999))
     tag = card.get("pipeline_tag") or card.get("library_name") or "no pipeline_tag"
     if engine == "vllm":
-        return engine, task, None, f"{model}: {tag} -> vLLM"
+        return engine, task, sized, f"{model}: {tag} -> vLLM" + (f", min_vram_gb {sized}" if sized else "")
     note = f"{model}: {tag} -> runtime.engine: hf, model.task: {task}"
     library = card.get("library_name")
     if library not in ("transformers", "diffusers", "sentence-transformers"):

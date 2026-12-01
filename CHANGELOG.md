@@ -4,6 +4,12 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-01
+
+### Fixed
+- **`gpu init --claude` normalizes reasoning effort so Claude Code does not 400.** Claude Code asks for effort `high`; self-hosted thinking models (Qwen3.x and others) accept `xhigh/medium/low` and reject `high`. The written gateway now maps `high` to `xhigh` and drops any level the model does not list.
+- **`gpu init` sizes the GPU for a vLLM model from its weights.** It wrote the 24 GB default for every chat model, so `gpu setup` on a 27B (needs ~74 GB) would rent a card it cannot boot on. It now reads the weight size from the model card, the same floor `gpu inspect-model` prints.
+
 ## [0.15.1] - 2026-12-01
 
 ### Added

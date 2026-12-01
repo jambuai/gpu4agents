@@ -10,7 +10,7 @@ Precisa de Linux ou macOS (no Windows, WSL), `curl`, uma conta num provedor de G
 curl -fsSL https://gpu4agents.jambu.ai/install.sh | sh -s -- --agent claude
 ```
 
-Abra um terminal novo e confira: `gpu --version` mostra 0.15.1 ou mais. Se `gpu` rodar outra coisa (o plugin git do Oh My Zsh faz `gpu` virar `git push upstream`), use `gpu4agents` no lugar de `gpu` em todos os passos.
+Abra um terminal novo e confira: `gpu --version` mostra 0.15.2 ou mais. Se `gpu` rodar outra coisa (o plugin git do Oh My Zsh faz `gpu` virar `git push upstream`), use `gpu4agents` no lugar de `gpu` em todos os passos.
 
 ## 2. Conectar as contas
 
@@ -55,7 +55,7 @@ gpu offers
 │ 62480528 │ RTX 3090 │ 1 │ 24 GB │ 151 GB │ $0.170 │ California, US │
 ```
 
-Anote o número da coluna `OFFER`. Uma sessão do Claude Code cobra pelo tempo de relógio, então o `$/H` é o número que importa. Em modelos com atenção linear (Qwen 3.5 ou mais novo, Jamba, Mamba), prefira placas Ampere ou mais novas: num teste nosso, uma Quadro RTX 8000 (Turing) não subiu o vLLM e uma RTX A6000 subiu de primeira.
+Anote o número da coluna `OFFER`. Uma sessão do Claude Code cobra pelo tempo de relógio, então o `$/H` é o número que importa. O `gpu init` dimensiona a VRAM pelo próprio modelo: um 7B cabe numa placa de 24 GB por centavos de dólar a hora, enquanto um modelo de 27B pede uns 74 GB (uma A100 ou H100 de 80 GB, a partir de ~$1,20/h). Para esses, ajuste `budget.max_hourly_cost_usd` no `gpu.yaml` antes do `offers`. Em modelos com atenção linear (Qwen 3.5 ou mais novo, Jamba, Mamba), prefira placas Ampere ou mais novas: num teste nosso, uma Quadro RTX 8000 (Turing) não subiu o vLLM e uma RTX A6000 subiu de primeira.
 
 ## 5. Alugar e subir o modelo
 
