@@ -95,7 +95,7 @@ def init_command(
     from ..providers import scaffold
     from ..providers.registry import load_builtin_providers
 
-    from .account import default_provider_name
+    from .account import account_credentials, default_provider_name
 
     from ..core.paths import ephemeral_reason
 
@@ -242,8 +242,14 @@ def init_command(
         console.print(
             Text(f"! {provider} is not built in: run `gpu providers new {provider}` and fill in the adapter", style="yellow")
         )
+    try:
+        connected = all(
+            account_credentials(Path.cwd()).get(name) for name in credential_names
+        ) and bool(credential_names)
+    except Exception:  # noqa: BLE001 - only decides which hint to print
+        connected = False
     login = f"gpu login --provider {provider}"
-    console.print(f"next: {login} && gpu validate")
+    console.print("next: gpu validate" if connected else f"next: {login} (in your own terminal) && gpu validate")
     if claude:
         console.print("then: gpu offers, gpu setup --offer <id>, and gpu claude")
     if engine == "none":
@@ -391,7 +397,10 @@ def _print_connection(context, engine, state) -> None:
             f"  routes    {routes}\n"
             "  api key   [dim]gpu env[/dim]"
         )
-    console.print("\nnext: gpu run python your_experiment.py")
+    if context.config().gateway.adapter.startswith("anthropic"):
+        console.print("\nnext: gpu claude   (Claude Code on this model; gpu destroy when you are done)")
+    else:
+        console.print("\nnext: gpu run python your_experiment.py")
 
 
 def redeploy_command(ctx: typer.Context) -> None:

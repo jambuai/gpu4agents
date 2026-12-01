@@ -380,6 +380,14 @@ def login_command(
     check: bool = typer.Option(
         False, "--check", help="Only check the credentials gpu already finds; write nothing."
     ),
+    hf: bool = typer.Option(
+        False,
+        "--hf",
+        help=(
+            "Save a Hugging Face token instead (gated models such as Llama, and faster downloads). "
+            "Get one at https://huggingface.co/settings/tokens (Read is enough)."
+        ),
+    ),
 ) -> None:
     """Save your GPU provider's API key in ~/.gpu/credentials, after checking it works.
 
@@ -395,6 +403,9 @@ def login_command(
     from ..core.errors import AuthenticationError
 
     context = get_context(ctx)
+    if hf:
+        _login_hf(context, from_stdin, check)
+        return
     try:
         cls, credentials = _login_target(context, provider)
         names = list(cls.required_credentials)
@@ -462,8 +473,81 @@ def login_command(
         console.print(Text(f"Credit: ${balance:.2f}", style="dim"))
         if balance <= 0:
             console.print(Text("Add some credit before your agent rents a GPU.", style="yellow"))
-    if not check:
+    if check:
+        hf_user = _hf_status(account_credentials(Path.cwd()).get("HF_TOKEN"))
+        console.print(
+            Text(f"Hugging Face: {hf_user}", style="dim")
+            if hf_user
+            else Text("Hugging Face: no token (only needed for gated models): gpu login --hf", style="dim")
+        )
+    else:
         console.print("Go back to your agent and tell it you're done.")
+
+
+def _hf_status(token: Optional[str]) -> Optional[str]:
+    """'connected as <user>' for a working token, None without one; raises on a bad one."""
+    if not token:
+        return None
+    import httpx
+
+    from ..core.errors import AuthenticationError
+
+    try:
+        resp = httpx.get(
+            "https://huggingface.co/api/whoami-v2",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=15,
+        )
+    except httpx.HTTPError as exc:
+        return f"token saved, not checked ({exc.__class__.__name__})"
+    if resp.status_code == 401:
+        raise AuthenticationError(
+            "Hugging Face rejected the token: create a new one at "
+            "https://huggingface.co/settings/tokens and run `gpu login --hf`"
+        )
+    name = (resp.json() or {}).get("name", "?") if resp.status_code == 200 else "?"
+    return f"connected as {name}"
+
+
+def _login_hf(context, from_stdin: bool, check: bool) -> None:
+    import getpass
+    import sys
+
+    from ..core.credentials import save_user_credential
+    from ..core.errors import AuthenticationError
+
+    try:
+        if check:
+            status = _hf_status(account_credentials(Path.cwd()).get("HF_TOKEN"))
+            if not status:
+                raise AuthenticationError(
+                    "no Hugging Face token found; in your own terminal run `gpu login --hf`"
+                )
+            payload = {"ok": True, "hf": status}
+        else:
+            if from_stdin:
+                token = sys.stdin.readline().strip()
+            else:
+                if not sys.stdin.isatty():
+                    raise ConfigError("gpu login --hf needs a terminal, or pipe the token with --stdin")
+                console.print(
+                    "Create a token at https://huggingface.co/settings/tokens (type Read), "
+                    "and accept the license on the model's page if it is gated."
+                )
+                token = getpass.getpass("Paste your Hugging Face token and press Enter (it stays hidden): ").strip()
+            if not token:
+                raise ConfigError("no token given")
+            status = _hf_status(token)
+            path = save_user_credential("HF_TOKEN", token)
+            payload = {"ok": True, "hf": status, "saved": str(path)}
+    except JambuError as exc:
+        handle(exc)
+        return
+    if context.json:
+        print_json(payload)
+        return
+    where = f" ({payload['saved']})" if payload.get("saved") else ""
+    console.print(Text(f"Hugging Face: {payload['hf']}{where}.", style="green"))
 
 
 def registry_classes() -> list:

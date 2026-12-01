@@ -690,3 +690,18 @@ def test_init_claude_needs_a_chat_model(tmp_path, monkeypatch):
         assert result.exit_code == 2, (engine, result.stdout)
     result = runner.invoke(app, ["init", "--model", "org/model", "--engine", "vllm", "--claude", "--flat"])
     assert result.exit_code == 2
+
+
+def test_vast_wrong_key_says_the_key_was_rejected(monkeypatch):
+    # Vast answers 404 on /users/current/ for a bad key; say so, not "object not found".
+    from gpu4agents.core.errors import AuthenticationError
+    from gpu4agents.providers.vast import client as vc
+
+    c = vc.VastClient.__new__(vc.VastClient)
+    monkeypatch.setattr(c, "request", lambda *a, **k: (_ for _ in ()).throw(vc.VastNotFound("x")), raising=False)
+    try:
+        c.whoami()
+    except AuthenticationError as exc:
+        assert "did not accept this key" in str(exc)
+    else:
+        raise AssertionError("expected AuthenticationError")
