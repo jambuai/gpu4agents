@@ -4,6 +4,9 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **`gpu` serves more than one model on a single rented instance, each a named endpoint, all counted by the idle watchdog.** A `services:` list adds secondary `hf`/`custom` servers next to the primary — the real case is a vLLM chat or code model and a Whisper transcription server sharing one card. The watchdog now reads one activity probe per endpoint and stops the machine only when every endpoint has been idle for `idle_timeout`, so a long transcription is no longer cut short because the chat endpoint was quiet. `gpu status` and `gpu connection` list every endpoint with its URL and routes, and `gpu run --endpoint <name>` points a workload's `OPENAI_BASE_URL` at one of them. A secondary must be `hf` or `custom` (a second vLLM is not supported); a service's name, port and engine are part of the machine's identity, so adding or removing one needs `gpu setup --recreate`, while changing a service's model or code redeploys it in place. A vLLM primary now must set `runtime.gpu_memory_utilization` explicitly when it runs alongside services, to leave VRAM for them.
+
 ## [0.15.4] - 2026-12-01
 
 ### Added
