@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>jambuGPU · Claude Code</title>
+<link rel="stylesheet" href="/static/xterm/xterm.css">
+<style>
+  :root{
+    --jb-ink:#0b1020; --jb-canvas:#0b0e14; --jb-pane:#11151d;
+    --jb-hairline:rgba(255,255,255,.08); --jb-amber:#e07b00;
+    --jb-green:#0aa82e; --jb-muted:#8b91a6;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--jb-canvas);font-family:-apple-system,system-ui,sans-serif;overflow:hidden}
+  #top{
+    height:38px;display:flex;align-items:center;gap:8px;padding:0 10px;
+    background:var(--jb-pane);border-bottom:1px solid var(--jb-hairline);
+    color:#e7e9ee;font-size:13px;flex:0 0 auto;
+  }
+  #top .back{color:var(--jb-amber);text-decoration:none;font-weight:600;padding:6px 4px}
+  #top .dot{width:7px;height:7px;border-radius:50%;background:var(--jb-green)}
+  #top .st{color:var(--jb-muted);font-size:11px;margin-left:auto}
+  #wrap{flex:1 1 auto;min-height:0;position:relative}
+  #live-banner{
+    position:absolute; top:8px; left:50%; transform:translateX(-50%); z-index:5;
+    background:var(--jb-amber); color:#fff; font-size:12.5px; font-weight:600;
+    padding:7px 14px; border-radius:999px; display:none; white-space:nowrap;
+  }
+  #live-banner.show{display:block}
+  #term{position:absolute;inset:0;padding:4px}
+  .xterm{height:100% !important}
+  /* Claude Code's TUI runs on the terminal's alternate screen buffer and scrolls
+     its own history via mouse-wheel reporting, not native terminal scrollback -
+     so there is nothing here for native touch-scroll to grab onto. Touch drag is
+     translated into synthetic wheel events instead (see script below). Block the
+     browser's own pan/selection handling on this area so it doesn't fight that. */
+  .xterm-viewport, .xterm-screen, #term{ touch-action: none; }
+  #keys{
+    flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:5px 6px;
+    background:var(--jb-pane);border-top:1px solid var(--jb-hairline);
+    padding-bottom:calc(5px + env(safe-area-inset-bottom));
+  }
+  #keys button{
+    flex:1 1 0;min-width:0;height:30px;border-radius:5px;border:1px solid var(--jb-hairline);
+    background:#1a1f2b;color:#e7e9ee;font-size:12px;font-family:inherit;padding:0;
+  }
+  #keys button:active{background:#262d3d}
+  #keys .wide{flex:1.6 1 0}
+  #keys .row{display:flex;gap:4px;width:100%}
+  #body{display:flex;flex-direction:column;height:100%}
+</style>
+</head>
+<body>
+<div id="body">
+  <div id="top">
+    <a class="back" href="/">← painel</a>
+    <span class="dot" id="dot"></span>
+    <span>sessão Claude Code</span>
+    <span class="st" id="st">conectando...</span>
+  </div>
+  <div id="wrap"><div id="term"></div><div id="live-banner">revendo histórico · toque para voltar ao vivo</div></div>
+  <div id="keys">
+    <div class="row">
+      <button data-k="esc">Esc</button>
+      <button data-k="shifttab" title="Sai do auto mode / alterna modo">⇧Tab</button>
+      <button data-k="tab">Tab</button>
+      <button data-k="up">↑</button>
+      <button data-k="ctrlc">Ctrl+C</button>
+    </div>
+    <div class="row">
+      <button data-k="left">←</button>
+      <button data-k="down">↓</button>
+      <button data-k="right">→</button>
+      <button class="wide" data-k="enter">Enter ↵</button>
+    </div>
+  </div>
+</div>
+<script src="/static/xterm/xterm.js"></script>
+<script src="/static/xterm/addon-fit.js"></script>
+<script src="/static/xterm/addon-canvas.js"></script>
+<script>
+const term = new Terminal({
+  fontSize: 13, cursorBlink: true,
+  theme: { background: '#0b0e14', foreground: '#e7e9ee' }
+});
+const fit = new FitAddon.FitAddon();
+term.loadAddon(fit);
+term.open(document.getElementById('term'));
+try { term.loadAddon(new CanvasAddon.CanvasAddon()); } catch (e) { /* DOM renderer fallback */ }
+fit.fit();
+
+// The Android soft keyboard appearing/animating (and IME composition) fires many
+// viewport resize events in a row. Each fit() that actually changes cols/rows sends
+// a PTY resize (SIGWINCH), which forces a full remote screen repaint over the
+// websocket - done on every keystroke-adjacent resize, that's exactly what made
+// typing feel laggy/garbled with stale-looking deletes. Debounce it.
+let fitTimer = null;
+function debouncedFit(){
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => fit.fit(), 250);
+}
+new ResizeObserver(debouncedFit).observe(document.getElementById('term'));
+
+// Turn off the OS's input-assist layer on the hidden textarea: spellcheck/autocorrect/
+// autocapitalize and the "suggest contact names" style suggestion bar add their own
+// composition delay on top of the terminal's own latency.
+const ta = term.textarea;
+if (ta) {
+  ta.setAttribute('autocapitalize', 'off');
+  ta.setAttribute('autocorrect', 'off');
+  ta.setAttribute('autocomplete', 'off');
+  ta.setAttribute('spellcheck', 'false');
+}
+
+const dot = document.getElementById('dot');
+const st = document.getElementById('st');
+function setState(ok, text){ dot.style.background = ok ? '#0aa82e' : '#b42318'; st.textContent = text; }
+
+const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+const ws = new WebSocket(proto + '//' + location.hostname + ':7681/ws', ['tty']);
+ws.binaryType = 'arraybuffer';
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+function sendInput(str){
+  const bytes = enc.encode(str);
+  const frame = new Uint8Array(bytes.length + 1);
+  frame[0] = '0'.charCodeAt(0); // ttyd Command.INPUT
+  frame.set(bytes, 1);
+  ws.send(frame);
+}
+function sendResize(cols, rows){
+  ws.send('1' + JSON.stringify({columns: cols, rows: rows})); // ttyd Command.RESIZE_TERMINAL
+}
+
+ws.addEventListener('open', () => {
+  setState(true, 'conectado');
+  ws.send(JSON.stringify({AuthToken: '', columns: term.cols, rows: term.rows}));
+});
+ws.addEventListener('close', () => setState(false, 'desconectado'));
+ws.addEventListener('error', () => setState(false, 'erro de conexão'));
+
+ws.addEventListener('message', (ev) => {
+  const data = new Uint8Array(ev.data);
+  const cmd = String.fromCharCode(data[0]);
+  const rest = data.slice(1);
+  if (cmd === '0') term.write(rest); // Command.OUTPUT
+  // '1' SET_WINDOW_TITLE / '2' SET_PREFERENCES - ignored, not needed here
+});
+
+term.onData((data) => sendInput(data));
+term.onResize(({cols, rows}) => sendResize(cols, rows));
+
+// Touch drag -> tmux copy-mode scroll. Claude Code's TUI runs on the alt
+// screen with no native terminal scrollback, and its raw-key handling
+// swallows arrow keys/prefix bytes sent through the pty instead of paging
+// the transcript (confirmed live: tmux's own prefix detection never armed
+// for bytes sent this way). tmux itself, underneath, always keeps real
+// scrollback for the pane though - so instead of fighting the app or the
+// pty, the drag calls the backend, which drives tmux's copy-mode directly
+// via `tmux copy-mode` / `send-keys -X` (confirmed working: these bypass
+// prefix-key simulation entirely since they're tmux commands, not keys).
+const termEl = document.getElementById('term');
+let touchY = null, dragAccum = 0, scrolling = false;
+const LINE_PX = 22; // drag distance per scrollback line
+
+const liveBanner = document.getElementById('live-banner');
+function scrollSteps(dir, steps){
+  scrolling = true;
+  liveBanner.classList.add('show');
+  fetch('/api/terminal/scroll', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({dir, steps}),
+  }).catch(() => {});
+}
+function exitScroll(){
+  if (!scrolling) return;
+  scrolling = false;
+  liveBanner.classList.remove('show');
+  fetch('/api/terminal/scroll-exit', {method: 'POST'}).catch(() => {});
+}
+liveBanner.addEventListener('click', exitScroll);
+
+// Release after a drag leaves the scrolled view in place so the user can
+// actually read it - it does not snap back to live on touchend. Only
+// tapping the banner returns to the live pane.
+termEl.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1) { touchY = e.touches[0].clientY; dragAccum = 0; }
+}, {passive: true});
+termEl.addEventListener('touchmove', (e) => {
+  if (touchY === null || e.touches.length !== 1) return;
+  const y = e.touches[0].clientY;
+  dragAccum += touchY - y; // finger up -> reveal older content -> scroll up
+  touchY = y;
+  const dir = dragAccum > 0 ? 'up' : 'down';
+  let steps = 0;
+  while (Math.abs(dragAccum) >= LINE_PX) {
+    dragAccum -= Math.sign(dragAccum) * LINE_PX;
+    steps++;
+  }
+  if (steps > 0) scrollSteps(dir, steps);
+  e.preventDefault();
+}, {passive: false});
+termEl.addEventListener('touchend', () => { touchY = null; });
+
+const KEYMAP = {
+  esc: '\u001b', tab: '\u0009', up: '\u001b[A', down: '\u001b[B',
+  left: '\u001b[D', right: '\u001b[C', enter: '\r', ctrlc: '\u0003',
+  shifttab: '\u001b[Z' // CSI Z (back-tab) - Claude Code's mode-cycle key
+                       // (confirmed: this is how Auto mode gets turned off)
+};
+document.getElementById('keys').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-k]');
+  if (!b || !KEYMAP[b.dataset.k]) return;
+  sendInput(KEYMAP[b.dataset.k]); // works without focusing xterm's hidden textarea -
+  // focusing it pops the Android soft keyboard and reflows the whole page, which
+  // moved the button row out from under a second tap during testing (real bug, caught live).
+});
+</script>
+</body>
+</html>
