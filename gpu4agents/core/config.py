@@ -660,6 +660,10 @@ class RuntimeConfig(_Base):
             served.append(ServedModel(name=s.name, config=sub, is_primary=False))
         return served
 
+    def service_endpoint_ports(self) -> dict[int, str]:
+        """Port -> endpoint name for each secondary service, for the provider to publish."""
+        return {s.runtime.port: s.name for s in self.services}
+
     # -- convenience accessors, all in seconds ------------------------------
 
     @property

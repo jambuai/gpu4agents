@@ -639,6 +639,7 @@ class Engine:
 
     def _ports(self) -> list[int]:
         ports = list(self.runtime.ports())
+        ports += list(self.config.service_endpoint_ports())
         if self.config.lifecycle.watchdog.enabled:
             ports.append(self.config.lifecycle.watchdog.port)
         return ports
@@ -1167,8 +1168,11 @@ class Engine:
             if self.config.runtime.engine != "none":
                 self._wait_runtime(state)
             else:
-                # Nothing to wait for: end the watchdog's startup grace now, or
-                # an unused bare machine would bill until the grace expires.
+                # No primary server to wait for; still wait any secondary
+                # services, then end the watchdog's startup grace (an unused
+                # bare machine would otherwise bill until the grace expires).
+                if self.config.has_services:
+                    self._wait_secondary_endpoints(state)
                 client = self.beacon(state)
                 if client is not None:
                     client.mark_ready()
@@ -1481,6 +1485,7 @@ class Engine:
             on_attempt=_progress,
             should_abort=_abort,
         )
+        self._wait_secondary_endpoints(state)
         client = self.beacon(state)
         if client is not None:
             client.mark_ready()
@@ -1490,6 +1495,47 @@ class Engine:
             startup_seconds=round(time.time() - started, 1),
         )
         self.echo(f"+ runtime ready: {endpoint}")
+
+    def _wait_secondary_endpoints(self, state: RuntimeState) -> None:
+        """Wait for every secondary model endpoint to pass health.
+
+        A secondary that never comes up ends the wait with its own name in the
+        error, just as the primary does — so a bad service fails the setup, it
+        is not silently left dark.
+        """
+        instance = state.instance
+        if instance is None:
+            return
+        for sm in self.config.served_models():
+            if sm.is_primary:
+                continue
+            rt = runtime_registry.get(sm.config)
+            url = instance.endpoint_url(sm.name)
+            if not url:
+                raise RuntimeStartupError(
+                    f"the port for endpoint '{sm.name}' was never published by the provider; "
+                    "cannot reach it (an instance created before this service was added needs "
+                    "`gpu setup --recreate`)"
+                )
+            health = rt.health_url(url)
+            self.echo(f"> waiting for {sm.name}: {rt.describe()} at {url}")
+
+            def _progress(attempt: int, remaining: float, detail: str, _state=state) -> None:
+                client = self.beacon(_state)
+                if client is not None:
+                    client.try_request("POST", "/activity")
+
+            def _abort(_state=state) -> Optional[str]:
+                return self._instance_gone(_state)
+
+            wait_for_healthy(
+                health,
+                timeout=self.config.startup_timeout_s,
+                interval=self.config.health_interval_s,
+                on_attempt=_progress,
+                should_abort=_abort,
+            )
+            self.echo(f"+ endpoint ready: {sm.name} at {url}")
 
     def _runtime_exited(self, state: RuntimeState) -> Optional[str]:
         """The watchdog saw the model server process die: say why, from its log."""
@@ -1536,8 +1582,38 @@ class Engine:
             "engine": self.config.runtime.engine,
             "task": self._task(),
             "routes": self.runtime.routes(),
+            "endpoints": self.endpoint_map(state),
             "hourly_cost_usd": state.hourly_cost_usd,
         }
+
+    def endpoint_map(self, state: RuntimeState) -> list[dict[str, Any]]:
+        """Every model endpoint on the instance: name, URL, base_url, routes.
+
+        The primary is first. A secondary's URL comes from the persisted
+        instance's published ports, so it is available offline too.
+        """
+        out: list[dict[str, Any]] = []
+        for sm in self.config.served_models():
+            if sm.is_primary:
+                rt = self.runtime
+                url = state.endpoint
+                model = self.served_model()
+            else:
+                rt = runtime_registry.get(sm.config)
+                url = state.instance.endpoint_url(sm.name) if state.instance else None
+                model = sm.config.model.served_name or sm.config.model.id
+            out.append(
+                {
+                    "name": sm.name,
+                    "is_primary": sm.is_primary,
+                    "endpoint": url,
+                    "base_url": f"{url.rstrip('/')}/v1" if url else None,
+                    "model": model,
+                    "engine": sm.config.runtime.engine,
+                    "routes": rt.routes(),
+                }
+            )
+        return out
 
     def _task(self) -> Optional[str]:
         engine = self.config.runtime.engine

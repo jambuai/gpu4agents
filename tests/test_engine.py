@@ -1119,3 +1119,52 @@ def test_deploy_services_stops_removed(engine, monkeypatch):
     engine._deploy_service(_dummy_state())
     assert jobs.cancelled == ["j2"]
     assert submitted == []
+
+
+# -- services: port aggregation, endpoint map, secondary waits ---------------
+
+from gpu4agents.core.errors import RuntimeStartupError  # noqa: E402
+from gpu4agents.core.models import Endpoint, Instance  # noqa: E402
+from gpu4agents.core.state import RuntimeState  # noqa: E402
+
+
+def _instance_with(endpoints):
+    inst = Instance(id="i1", provider="vast")
+    for name, (url, port) in endpoints.items():
+        inst.endpoints[name] = Endpoint(name=name, url=url, internal_port=port, external_port=port)
+    return inst
+
+
+def _state_with(endpoints):
+    state = RuntimeState(instance_id="i1", endpoint="http://host:8000")
+    state.instance = _instance_with(endpoints)
+    return state
+
+
+def test_ports_include_service_ports(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    assert 8001 in make_engine(config)._ports()
+
+
+def test_endpoint_map_lists_all_endpoints(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    eps = eng.endpoint_map(_state_with({"transcription": ("http://host:8001", 8001)}))
+    assert [e["name"] for e in eps] == ["model", "transcription"]
+    assert eps[0]["is_primary"] and eps[0]["base_url"] == "http://host:8000/v1"
+    assert eps[1]["base_url"] == "http://host:8001/v1" and eps[1]["engine"] == "hf"
+
+
+def test_connection_includes_endpoints(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    conn = eng.connection(_state_with({"transcription": ("http://host:8001", 8001)}))
+    assert [e["name"] for e in conn["endpoints"]] == ["model", "transcription"]
+
+
+def test_wait_secondary_endpoint_missing_port_raises(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    with pytest.raises(RuntimeStartupError) as exc:
+        eng._wait_secondary_endpoints(_state_with({}))
+    assert "transcription" in str(exc.value)
