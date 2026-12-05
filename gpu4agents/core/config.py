@@ -25,6 +25,8 @@ predate this convention or that intentionally want a gpu-runtime-only file.
 from __future__ import annotations
 
 import os
+import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -239,6 +241,33 @@ class RuntimeConfigSection(_Base):
     # (huggingface_hub with hf_xet reached 1065 MB/s there, the fetcher 439).
     # The watchdog fetch needs the watchdog.
     fetch: Literal["auto", "watchdog", "server"] = "auto"
+
+
+RESERVED_ENDPOINT_NAMES = frozenset({"model", "watchdog"})
+_SERVICE_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+
+
+class ServiceConfig(_Base):
+    """A secondary model server on the same instance, exposed as a named endpoint.
+
+    A secondary rides the service-job path (serve/), so its engine must be in
+    SERVICE_ENGINES (hf or custom) — a second vLLM is not supported. ``name`` is
+    the endpoint name clients and ``gpu run --endpoint`` address it by.
+    """
+
+    name: str
+    model: ModelConfig = Field(default_factory=ModelConfig)
+    runtime: RuntimeConfigSection = Field(default_factory=RuntimeConfigSection)
+
+    @field_validator("name")
+    @classmethod
+    def _valid_name(cls, v: str) -> str:
+        if v in RESERVED_ENDPOINT_NAMES:
+            names = ", ".join(sorted(RESERVED_ENDPOINT_NAMES))
+            raise ValueError(f"service name '{v}' is reserved (the built-in endpoints are {names})")
+        if not _SERVICE_NAME_RE.match(v):
+            raise ValueError(f"service name '{v}' must be a lowercase slug matching [a-z][a-z0-9-]*")
+        return v
 
 
 class LockConfig(_Base):
@@ -544,6 +573,8 @@ class RuntimeConfig(_Base):
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
     queue: Optional[QueueConfig] = None
+    # Secondary model servers on the same instance, each a named endpoint.
+    services: list[ServiceConfig] = Field(default_factory=list)
 
     # Populated by the loader; not part of the YAML document.
     source_path: Optional[Path] = Field(default=None, exclude=True)
@@ -566,9 +597,68 @@ class RuntimeConfig(_Base):
             )
         return self
 
+    @model_validator(mode="after")
+    def _validate_services(self) -> "RuntimeConfig":
+        if not self.services:
+            return self
+        if not self.lifecycle.watchdog.enabled:
+            raise ValueError(
+                "services require lifecycle.watchdog.enabled: true "
+                "(each secondary model server runs through the machine's watchdog)"
+            )
+        names = [s.name for s in self.services]
+        if len(set(names)) != len(names):
+            raise ValueError("service names must be unique")
+        ports = [self.runtime.port] + [s.runtime.port for s in self.services]
+        if len(set(ports)) != len(ports):
+            raise ValueError(
+                "every service runtime.port must be distinct and differ from the primary runtime.port"
+            )
+        for s in self.services:
+            if s.runtime.engine not in SERVICE_ENGINES:
+                allowed = ", ".join(SERVICE_ENGINES)
+                raise ValueError(
+                    f"service '{s.name}' runtime.engine must be one of {allowed} "
+                    "(a second vllm/llama is not supported; secondaries ride the service-job path)"
+                )
+            if s.runtime.engine == "hf" and not s.model.id:
+                raise ValueError(f"service '{s.name}' (engine hf) requires model.id")
+        # VRAM footgun: a vLLM primary grabs gpu_memory_utilization (0.90 by
+        # default), leaving nothing for a secondary. Require it be set on purpose.
+        # "Explicit" = present in the merged config body (model_fields_set), so a
+        # value a profile or the user supplied — even 0.90 — is an intentional
+        # choice; only an untouched default is refused.
+        if (
+            self.runtime.engine == "vllm"
+            and "gpu_memory_utilization" not in self.runtime.model_fields_set
+        ):
+            raise ValueError(
+                "with services and a vllm primary, set runtime.gpu_memory_utilization "
+                "explicitly (below the 0.90 default) to leave VRAM for the secondaries"
+            )
+        return self
+
     @property
     def serves_as_service(self) -> bool:
         return self.runtime.engine in SERVICE_ENGINES
+
+    @property
+    def has_services(self) -> bool:
+        return bool(self.services)
+
+    def served_models(self) -> "list[ServedModel]":
+        """Every model endpoint on the instance: the primary, then each service.
+
+        Each entry carries a RuntimeConfig the runtime registry can turn into a
+        ModelRuntime — a secondary's is this config with its model/runtime swapped
+        in and its own services cleared, so HfRuntime/CustomRuntime.service_spec()
+        work on it unchanged (the copy keeps source_path for project_dir).
+        """
+        served = [ServedModel(name="model", config=self, is_primary=True)]
+        for s in self.services:
+            sub = self.model_copy(update={"model": s.model, "runtime": s.runtime, "services": []})
+            served.append(ServedModel(name=s.name, config=sub, is_primary=False))
+        return served
 
     # -- convenience accessors, all in seconds ------------------------------
 
@@ -688,8 +778,28 @@ class RuntimeConfig(_Base):
             material["runtime"] = {
                 key: material["runtime"][key] for key in ("engine", "port", "api_key")
             }
+        if self.services:
+            # A service's name, port and engine fix what the provider must
+            # publish at instance-create time (ports are baked into the create
+            # payload; a running container cannot gain a published port), so
+            # they ARE machine identity. A service's model/code is NOT — it
+            # redeploys in place through the service-job path, like the primary
+            # service engine above. Add the key only when services exist, so a
+            # single-model config's fingerprint is byte-for-byte unchanged.
+            material["services"] = sorted(
+                [s.name, s.runtime.port, s.runtime.engine] for s in self.services
+            )
         blob = json.dumps(material, sort_keys=True, default=str).encode()
         return hashlib.sha256(blob).hexdigest()[:16]
+
+
+@dataclass
+class ServedModel:
+    """One model endpoint on the instance (see RuntimeConfig.served_models)."""
+
+    name: str
+    config: RuntimeConfig
+    is_primary: bool
 
 
 def find_config(start: Optional[Path] = None) -> Optional[Path]:

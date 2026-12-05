@@ -458,3 +458,108 @@ def test_job_manifest_accepts_cost_and_vram(tmp_path):
     (tmp_path / "gpujob.yaml").write_text("run: python x.py\nmax_cost_usd: 2.5\nmin_vram_gb: 24\n")
     m = load_manifest(tmp_path)
     assert m.max_cost_usd == 2.5 and m.min_vram_gb == 24
+
+
+# -- services: secondary model servers on one instance -----------------------
+
+_GPU_MEM = {"gpu_memory_utilization": 0.7}
+
+
+def _svc(name="transcription", port=8001, engine="hf", model_id="openai/whisper-large-v3"):
+    return {
+        "name": name,
+        "model": {"id": model_id, "task": "transcription"},
+        "runtime": {"engine": engine, "port": port},
+    }
+
+
+def test_services_parse_and_served_models(write_config):
+    config = write_config(runtime=_GPU_MEM, services=[_svc()])
+    served = config.served_models()
+    assert [s.name for s in served] == ["model", "transcription"]
+    assert served[0].is_primary and not served[1].is_primary
+    sub = served[1].config
+    assert sub.model.id == "openai/whisper-large-v3"
+    assert sub.runtime.engine == "hf" and sub.runtime.port == 8001
+    assert sub.services == []
+    assert config.has_services
+
+
+def test_service_name_reserved_rejected(write_config):
+    for bad in ("model", "watchdog"):
+        with pytest.raises(ConfigError) as exc:
+            write_config(runtime=_GPU_MEM, services=[_svc(name=bad)])
+        assert "reserved" in str(exc.value)
+
+
+def test_service_name_must_be_slug(write_config):
+    with pytest.raises(ConfigError) as exc:
+        write_config(runtime=_GPU_MEM, services=[_svc(name="Bad Name")])
+    assert "slug" in str(exc.value)
+
+
+def test_service_names_unique(write_config):
+    with pytest.raises(ConfigError) as exc:
+        write_config(
+            runtime=_GPU_MEM,
+            services=[_svc(name="asr", port=8001), _svc(name="asr", port=8002)],
+        )
+    assert "unique" in str(exc.value)
+
+
+def test_service_ports_distinct(write_config):
+    with pytest.raises(ConfigError):  # clashes with the primary's 8000
+        write_config(runtime=_GPU_MEM, services=[_svc(port=8000)])
+    with pytest.raises(ConfigError):  # two services share a port
+        write_config(
+            runtime=_GPU_MEM,
+            services=[_svc(name="a", port=8001), _svc(name="b", port=8001)],
+        )
+
+
+def test_service_engine_must_be_service_engine(write_config):
+    with pytest.raises(ConfigError) as exc:
+        write_config(runtime=_GPU_MEM, services=[_svc(engine="vllm")])
+    assert "hf" in str(exc.value)
+
+
+def test_services_require_watchdog(write_config):
+    with pytest.raises(ConfigError) as exc:
+        write_config(
+            runtime=_GPU_MEM,
+            services=[_svc()],
+            lifecycle={"watchdog": {"enabled": False}},
+        )
+    assert "watchdog" in str(exc.value)
+
+
+def test_hf_service_requires_model_id(write_config):
+    with pytest.raises(ConfigError) as exc:
+        write_config(runtime=_GPU_MEM, services=[_svc(model_id="")])
+    assert "model.id" in str(exc.value)
+
+
+def test_vllm_primary_with_services_requires_explicit_gpu_mem(write_config):
+    # gpu_memory_utilization absent from the body -> refused
+    with pytest.raises(ConfigError) as exc:
+        write_config(services=[_svc()])
+    assert "gpu_memory_utilization" in str(exc.value)
+    # explicitly set, even to the 0.90 default value -> an intentional choice, accepted
+    ok = write_config(runtime={"gpu_memory_utilization": 0.90}, services=[_svc()])
+    assert ok.has_services
+
+
+def test_fingerprint_includes_service_identity(write_config):
+    base = write_config(runtime=_GPU_MEM)
+    with_svc = write_config(runtime=_GPU_MEM, services=[_svc()])
+    assert base.fingerprint() != with_svc.fingerprint()
+    # a service's port/name/engine is machine identity
+    assert with_svc.fingerprint() != write_config(runtime=_GPU_MEM, services=[_svc(port=8002)]).fingerprint()
+    assert with_svc.fingerprint() != write_config(runtime=_GPU_MEM, services=[_svc(name="asr")]).fingerprint()
+    # a service's model is not — it redeploys in place
+    same = write_config(runtime=_GPU_MEM, services=[_svc(model_id="distil-whisper/distil-large-v3")])
+    assert with_svc.fingerprint() == same.fingerprint()
+
+
+def test_empty_services_do_not_perturb_fingerprint(write_config):
+    assert write_config(runtime=_GPU_MEM).fingerprint() == write_config(runtime=_GPU_MEM, services=[]).fingerprint()
