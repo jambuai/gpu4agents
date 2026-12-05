@@ -74,6 +74,7 @@ def _render(payload: dict) -> None:
         ("guard", _guard(decision, payload)),
     ]
     console.print(kv_table("Runtime", rows))
+    _render_endpoints(payload)
     if payload.get("instance_id") and not payload.get("busy") and payload.get("reconciled") is False:
         seen = fmt_time(payload.get("last_seen")) or "unknown"
         console.print(
@@ -109,6 +110,21 @@ def _render(payload: dict) -> None:
         console.print(
             Text(f"  {len(workloads)} active workload(s) hold the instance open", style="cyan")
         )
+
+
+def _render_endpoints(payload: dict) -> None:
+    """List every model endpoint when the instance serves more than one."""
+    endpoints = payload.get("endpoints") or []
+    if len(endpoints) <= 1:
+        return
+    rows = []
+    for ep in endpoints:
+        tag = "  (primary)" if ep.get("is_primary") else ""
+        url = ep.get("base_url") or "-"
+        routes = ", ".join(ep.get("routes") or [])
+        detail = f"{url}   {routes}".rstrip()
+        rows.append((f"{ep.get('name')}{tag}", detail))
+    console.print(kv_table("Endpoints", rows))
 
 
 def _cost(payload: dict) -> str:

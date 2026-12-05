@@ -731,3 +731,24 @@ def test_init_claude_maps_reasoning_effort_so_it_does_not_400(tmp_path, monkeypa
     pol = load_config(tmp_path / "gpu.yaml").gateway.reasoning_effort
     assert pol.map.get("high") == "xhigh"
     assert pol.on_unsupported == "drop"
+
+
+def test_run_help_shows_endpoint_option():
+    result = runner.invoke(app, ["run", "--help"])
+    assert result.exit_code == 0 and "--endpoint" in result.output
+
+
+def test_render_endpoints_smoke():
+    from gpu4agents.cli.status import _render_endpoints
+
+    # one endpoint: nothing to list, must not raise
+    _render_endpoints({"endpoints": [{"name": "model", "is_primary": True, "base_url": "http://h/v1", "routes": []}]})
+    # several endpoints: renders without error
+    _render_endpoints(
+        {
+            "endpoints": [
+                {"name": "model", "is_primary": True, "base_url": "http://h:8000/v1", "routes": ["/v1/chat/completions"]},
+                {"name": "transcription", "is_primary": False, "base_url": "http://h:8001/v1", "routes": ["/v1/audio/transcriptions"]},
+            ]
+        }
+    )

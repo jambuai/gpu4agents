@@ -1636,13 +1636,25 @@ class Engine:
             return self.config.model.task
         return None
 
-    def workload_env(self, state: RuntimeState, workload_id: str) -> dict[str, str]:
-        endpoint = state.endpoint or ""
+    def _endpoint(self, state: RuntimeState, name: str) -> dict[str, Any]:
+        """The endpoint entry for ``name``, or a ConfigError listing valid ones."""
+        endpoints = self.endpoint_map(state)
+        for ep in endpoints:
+            if ep["name"] == name:
+                return ep
+        valid = ", ".join(ep["name"] for ep in endpoints)
+        raise ConfigError(f"no endpoint named '{name}' (available: {valid})")
+
+    def workload_env(
+        self, state: RuntimeState, workload_id: str, endpoint_name: str = "model"
+    ) -> dict[str, str]:
+        ep = self._endpoint(state, endpoint_name)
+        endpoint = ep["endpoint"] or ""
         env: dict[str, str] = {
             "JAMBU_PROVIDER": self.provider.name,
             "JAMBU_INSTANCE_ID": state.instance_id or "",
             "JAMBU_WORKLOAD_ID": workload_id,
-            "JAMBU_MODEL_ID": self.served_model(),
+            "JAMBU_MODEL_ID": ep["model"],
         }
         if endpoint:
             env["JAMBU_GPU_ENDPOINT"] = endpoint
@@ -1654,9 +1666,17 @@ class Engine:
         env.update({k: str(v) for k, v in self.config.workload.env.items()})
         return env
 
-    def run(self, command: Sequence[str], label: str = "") -> int:
+    def run(self, command: Sequence[str], label: str = "", endpoint_name: str = "model") -> int:
         if not command:
             raise ConfigError("nothing to run: pass a command, e.g. `gpu run python x.py`")
+
+        # Validate the endpoint name against the config before provisioning, so a
+        # typo never rents a GPU only to fail once it is up.
+        valid = {sm.name for sm in self.config.served_models()}
+        if endpoint_name not in valid:
+            raise ConfigError(
+                f"no endpoint named '{endpoint_name}' (available: {', '.join(sorted(valid))})"
+            )
 
         state = self.ensure_ready()
         manager = ExecutionManager(
@@ -1671,7 +1691,7 @@ class Engine:
             command=list(command),
             label=record.label,
             cwd=self.config.workload.workdir or str(self.config.project_dir),
-            env=self.workload_env(state, record.id),
+            env=self.workload_env(state, record.id, endpoint_name),
             mode=self.config.workload.mode,
         )
 
@@ -2351,6 +2371,7 @@ class Engine:
             "model": state.model_id or self.config.model.id,
             "endpoint": state.endpoint,
             "base_url": f"{state.endpoint.rstrip('/')}/v1" if state.endpoint else None,
+            "endpoints": self.endpoint_map(state),
             "created_at": state.created_at,
             "age_seconds": snap.age_seconds() if state.created_at else None,
             "idle_seconds": snap.idle_seconds(cfg),

@@ -20,13 +20,19 @@ def run_command(
         ),
     ),
     label: str = typer.Option("", "--label", help="Human label recorded with the workload."),
+    endpoint: str = typer.Option(
+        "model",
+        "--endpoint",
+        help="Which model endpoint the command should reach (OPENAI_BASE_URL). "
+        "Defaults to the primary `model`; name a service to target a secondary.",
+    ),
 ) -> None:
     """Ensure the runtime is READY, then run the command with heartbeat tracking."""
     context = get_context(ctx)
     try:
         engine = context.engine()
         register_project(context)  # `run` provisions when nothing is up
-        engine.run(list(command), label=label)
+        engine.run(list(command), label=label, endpoint_name=endpoint)
     except WorkloadFailed as exc:
         if context.json:
             print_json({"ok": False, "returncode": exc.returncode})

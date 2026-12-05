@@ -1168,3 +1168,28 @@ def test_wait_secondary_endpoint_missing_port_raises(write_config):
     with pytest.raises(RuntimeStartupError) as exc:
         eng._wait_secondary_endpoints(_state_with({}))
     assert "transcription" in str(exc.value)
+
+
+# -- services: gpu run --endpoint targets a named endpoint -------------------
+
+
+def test_workload_env_targets_named_endpoint(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    state = _state_with({"transcription": ("http://host:8001", 8001)})
+    env = eng.workload_env(state, "w1", "transcription")
+    assert env["OPENAI_BASE_URL"] == "http://host:8001/v1"
+    assert env["JAMBU_MODEL_ID"] == "openai/whisper-large-v3"
+    primary = eng.workload_env(state, "w1")
+    assert primary["OPENAI_BASE_URL"] == "http://host:8000/v1"
+
+
+def test_run_unknown_endpoint_errors_without_provisioning(write_config, monkeypatch):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    provisioned = []
+    monkeypatch.setattr(eng, "ensure_ready", lambda: provisioned.append(True))
+    with pytest.raises(ConfigError) as exc:
+        eng.run(["echo", "hi"], endpoint_name="nope")
+    assert "nope" in str(exc.value) and "transcription" in str(exc.value)
+    assert provisioned == []
