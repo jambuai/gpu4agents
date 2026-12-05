@@ -437,3 +437,16 @@ def test_vast_serves_vllm_from_the_image_its_hosts_cache(write_config, monkeypat
 
     pinned = Engine(write_config(compute={"image": "vllm/vllm-openai:v0.32.0"}))
     assert pinned.runtime.image() == "vllm/vllm-openai:v0.32.0"
+
+
+def test_wanted_ports_publish_each_service(write_config, monkeypatch):
+    monkeypatch.setenv("VAST_API_KEY", "test-key")
+    config = write_config(
+        runtime={"gpu_memory_utilization": 0.7},
+        services=[{"name": "transcription",
+                   "model": {"id": "openai/whisper-large-v3", "task": "transcription"},
+                   "runtime": {"engine": "hf", "port": 8001}}],
+    )
+    ports = VastProvider(config, CredentialResolver(config.project_dir))._wanted_ports()
+    assert ports[8001] == "transcription"
+    assert ports[8000] == "model" and ports[8777] == "watchdog"

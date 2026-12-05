@@ -293,3 +293,16 @@ def test_a_boot_that_cannot_start_the_container_terminates_the_machine():
     assert 'give_up "the model image could not be pulled"' in user_data
     assert '|| give_up "the model container did not start"' in user_data
     assert "/instance-operations/terminate" in user_data
+
+
+def test_wanted_ports_publish_each_service(write_config, monkeypatch):
+    monkeypatch.setenv("LAMBDA_API_KEY", "secret_test")
+    config = write_config(
+        runtime={"gpu_memory_utilization": 0.7},
+        services=[{"name": "transcription",
+                   "model": {"id": "openai/whisper-large-v3", "task": "transcription"},
+                   "runtime": {"engine": "hf", "port": 8001}}],
+    )
+    ports = LambdaProvider(config, CredentialResolver(config.project_dir))._wanted_ports()
+    assert ports[8001] == "transcription"
+    assert ports[8000] == "model" and ports[8777] == "watchdog"
