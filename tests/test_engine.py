@@ -1201,6 +1201,21 @@ def test_wait_secondary_failure_shows_its_own_log(write_config, monkeypatch):
     assert "primary fine" not in msg
 
 
+def test_read_logs_accepts_a_service_endpoint_name(write_config):
+    # `gpu logs --source <service>` must be able to reach a secondary's own log.
+    from gpu4agents.core.errors import StateError
+
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    # an unknown source is rejected and the message names the service endpoint
+    with pytest.raises(ConfigError, match="transcription"):
+        eng.read_logs(source="nope")
+    # the service name passes the whitelist (it then fails only for lack of an
+    # instance, not as an unknown source)
+    with pytest.raises(StateError):
+        eng.read_logs(source="transcription")
+
+
 # -- services: gpu run --endpoint targets a named endpoint -------------------
 
 

@@ -2821,10 +2821,12 @@ class Engine:
     ) -> tuple[str, list[str]]:
         """(source used, lines). ``source`` None means the runtime log when the
         watchdog can serve it, else the provider's container log."""
-        if source is not None and source not in LOG_SOURCES:
-            raise ConfigError(
-                f"unknown log source '{source}' (choose from {', '.join(LOG_SOURCES)})"
-            )
+        services = [s.name for s in self.config.services]
+        if source is not None and source not in LOG_SOURCES and source not in services:
+            choices = ", ".join(LOG_SOURCES)
+            if services:
+                choices += ", or a service endpoint: " + ", ".join(services)
+            raise ConfigError(f"unknown log source '{source}' (choose from {choices})")
         state, _ = self._observe()
         if not state.instance:
             raise StateError("no instance to read logs from")

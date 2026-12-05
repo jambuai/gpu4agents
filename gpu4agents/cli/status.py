@@ -186,8 +186,8 @@ def logs_command(
         "--source",
         "-s",
         help="runtime | onstart | watchdog (read on the instance through the "
-        "watchdog) or provider (container log). Default: runtime when the "
-        "watchdog answers, else provider.",
+        "watchdog), a service endpoint name (its own server log), or provider "
+        "(container log). Default: runtime when the watchdog answers, else provider.",
     ),
 ) -> None:
     """Show the instance's logs: the model server's by default."""
