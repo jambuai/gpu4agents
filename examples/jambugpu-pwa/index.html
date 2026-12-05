@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>jambuGPU</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<meta name="theme-color" content="#eef1f4">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+/* Jambu UI tokens (jambuai/jambu-swarm design/jambu-ui-workbench + mobile) */
+:root{
+  --jb-ink:#0b1020; --jb-ink-2:#2f3548; --jb-muted:#5d6479; --jb-subtle:#8b91a6; --jb-faint:#a3a9bd;
+  --jb-canvas:#eef1f4;
+  --jb-ambient:
+    radial-gradient(900px 600px at 6% 10%, rgba(151,197,82,.30), transparent 60%),
+    radial-gradient(800px 700px at 96% 14%, rgba(125,190,220,.26), transparent 62%),
+    radial-gradient(700px 600px at 70% 100%, rgba(79,159,42,.16), transparent 60%),
+    radial-gradient(500px 400px at 24% 96%, rgba(255,200,140,.18), transparent 60%),
+    #eef1f4;
+  --jb-pane:#fcfcfb; --jb-pane-tone:#f4f5f3; --jb-pane-selected:#f0f1ee; --jb-card:#ffffff;
+  --jb-hairline:rgba(15,23,42,.06); --jb-pane-border:rgba(15,23,42,.07); --jb-pane-shadow:0 1px 2px rgba(16,24,40,.03);
+  --jb-green:#0aa82e; --jb-green-text:#1e7b34; --jb-green-bg:#eaf7ec;
+  --jb-amber:#e07b00; --jb-amber-text:#8a4300; --jb-amber-bg:#fff6ea; --jb-amber-line:#f3d3a4;
+  --jb-red:#b42318; --jb-red-bg:#fdecea;
+  --jb-blue:#2459c9;
+  --jb-r-pane:10px; --jb-r-row:8px; --jb-r-chip:6px; --jb-r-pill:9999px;
+  --jb-font:-apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;
+  --jb-mono:ui-monospace,"JetBrains Mono",Menlo,monospace;
+  --jb-fs-detail-title:17px; --jb-fs-body:13.5px; --jb-fs-meta:11.5px; --jb-fs-micro:10.5px;
+  --jb-m-header-h:38px; --jb-m-gutter:14px; --jb-m-row-min:44px;
+  --jb-m-decision-btn-h:46px; --jb-m-compact-btn-h:32px;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+body{
+  margin:0; min-height:100vh; background:var(--jb-ambient); color:var(--jb-ink-2);
+  font-family:var(--jb-font);
+  padding:0 var(--jb-m-gutter) calc(28px + env(safe-area-inset-bottom));
+}
+header{
+  height:var(--jb-m-header-h); padding-top:calc(env(safe-area-inset-top) + 10px);
+  display:flex; align-items:baseline; gap:8px; margin-bottom:12px;
+}
+header .title{font-size:15px; font-weight:600; color:var(--jb-ink)}
+header .summary{font-size:12px; color:var(--jb-muted)}
+
+.pane{
+  background:var(--jb-pane); border:1px solid var(--jb-pane-border); border-radius:var(--jb-r-pane);
+  box-shadow:var(--jb-pane-shadow); margin-bottom:10px; overflow:hidden;
+}
+.pane-head{
+  padding:11px 14px 4px; font-size:var(--jb-fs-micro); text-transform:uppercase; letter-spacing:.06em;
+  color:var(--jb-subtle); display:flex; justify-content:space-between; align-items:center;
+}
+.pane-head .chip{
+  font-size:10.5px; text-transform:none; letter-spacing:0; padding:2px 8px; border-radius:var(--jb-r-pill);
+  background:var(--jb-pane-tone); color:var(--jb-muted);
+}
+.row{
+  min-height:var(--jb-m-row-min); padding:10px 14px; display:flex; align-items:center;
+  justify-content:space-between; gap:10px; border-top:1px solid var(--jb-hairline); font-size:var(--jb-fs-body);
+}
+.pane-head + .row{border-top:none}
+.row .k{color:var(--jb-muted); display:flex; align-items:center; gap:7px}
+.row .v{font-weight:600; color:var(--jb-ink)}
+.row .v.mono{font-family:var(--jb-mono); font-size:12.5px}
+
+.dot{width:7px; height:7px; border-radius:50%; flex-shrink:0}
+.dot.ok{background:var(--jb-green); box-shadow:0 0 0 3px var(--jb-green-bg)}
+.dot.warn{background:var(--jb-amber); box-shadow:0 0 0 3px var(--jb-amber-bg); animation:pulse 1.6s infinite}
+.dot.bad{background:var(--jb-red); box-shadow:0 0 0 3px var(--jb-red-bg)}
+.dot.off{background:var(--jb-faint)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+.body{padding:10px 14px 14px}
+.hint{font-size:var(--jb-fs-meta); color:var(--jb-subtle); line-height:1.5; margin-top:6px}
+.chip-row{display:flex; flex-wrap:wrap; gap:6px; padding:0 14px 12px}
+.chip-btn{
+  padding:7px 12px; border-radius:var(--jb-r-pill); border:1px solid var(--jb-pane-border);
+  background:var(--jb-pane-tone); color:var(--jb-ink-2); font-size:12.5px; font-family:inherit;
+}
+.chip-btn.active{background:var(--jb-ink); color:#fff; border-color:var(--jb-ink)}
+.hint b{color:var(--jb-ink-2)}
+
+/* Pede você: moments that need the human, amber-framed */
+.ask{
+  background:var(--jb-amber-bg); border:1px solid var(--jb-amber-line); border-radius:var(--jb-r-pane);
+  padding:12px 14px; margin-bottom:10px;
+}
+.ask .ask-label{
+  font-size:var(--jb-fs-micro); text-transform:uppercase; letter-spacing:.06em; color:var(--jb-amber-text);
+  display:flex; align-items:center; gap:6px; margin-bottom:8px;
+}
+
+input{
+  width:100%; background:var(--jb-card); border:1px solid var(--jb-pane-border); color:var(--jb-ink);
+  border-radius:var(--jb-r-row); padding:10px 12px; font-size:15px; margin-bottom:8px;
+  font-family:var(--jb-mono);
+}
+input::placeholder{font-family:var(--jb-font); color:var(--jb-faint)}
+select{
+  background:var(--jb-card); color:var(--jb-ink-2); border:1px solid var(--jb-pane-border);
+  border-radius:var(--jb-r-row); padding:9px 8px; font-size:12.5px; font-family:var(--jb-font);
+}
+
+button{border:none; border-radius:var(--jb-r-pill); font-weight:600; cursor:pointer; font-family:var(--jb-font)}
+.btn-compact{
+  height:var(--jb-m-compact-btn-h); padding:0 16px; font-size:12.5px;
+  background:var(--jb-pane-tone); color:var(--jb-ink-2); border:1px solid var(--jb-pane-border);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.btn-compact.primary{background:var(--jb-ink); color:#fff; border:none}
+.btn-decision{
+  width:100%; height:var(--jb-m-decision-btn-h); font-size:15px; background:var(--jb-ink); color:#fff;
+}
+.btn-decision.danger{background:var(--jb-red)}
+button:disabled{opacity:.35; cursor:default}
+.btn-row{display:flex; gap:8px; flex-wrap:wrap}
+.btn-row button{flex:1}
+/* decision in two columns: text left, a single icon-button approve right -
+   a sticky-footer-sized button doesn't fit an inline ask card per the jambu
+   mobile spec (big buttons are reserved for fixed-footer decisions only). */
+.approve-row{display:flex; align-items:center; gap:12px}
+.approve-row .hint{flex:1}
+.btn-approve{
+  flex:0 0 auto; width:44px; height:44px; border-radius:50%; background:var(--jb-ink);
+  color:#fff; font-size:16px; display:flex; align-items:center; justify-content:center;
+}
+.btn-approve:active{background:var(--jb-ink-2)}
+.link{background:none; border:none; color:var(--jb-blue); font-size:12.5px; font-weight:600; padding:11px 6px; margin:-11px -6px; height:auto; width:auto; min-height:44px}
+
+.model-grid{display:flex; flex-direction:column; gap:1px; max-height:420px; overflow-y:auto; margin:0 -14px; padding:0 14px}
+.model-row{
+  padding:10px 0; border-top:1px solid var(--jb-hairline); cursor:pointer;
+}
+.model-row:first-child{border-top:none}
+.model-row.sel{background:var(--jb-pane-selected); margin:0 -14px; padding:10px 14px; border-radius:var(--jb-r-row)}
+.model-top{display:flex; justify-content:space-between; align-items:baseline; gap:8px}
+.model-name{font-weight:600; font-size:13.5px; color:var(--jb-ink)}
+.model-creator{color:var(--jb-subtle); font-size:var(--jb-fs-meta)}
+.model-metrics{display:flex; flex-wrap:wrap; gap:6px; margin-top:5px}
+.pill{font-size:10.5px; padding:2px 7px; border-radius:var(--jb-r-chip); background:var(--jb-pane-tone); color:var(--jb-muted)}
+.pill.good{color:var(--jb-green-text); background:var(--jb-green-bg)}
+.pill.warn{color:var(--jb-amber-text); background:var(--jb-amber-bg)}
+
+.search-row{display:flex; gap:8px; margin-bottom:10px; padding:0 14px}
+.search-row input{margin-bottom:0; font-family:var(--jb-font); font-size:13.5px}
+
+.offer-row{padding:10px 14px; border-top:1px solid var(--jb-hairline); cursor:pointer}
+.offer-row:first-child{border-top:none}
+.offer-row.sel{background:var(--jb-pane-selected)}
+.offer-top{display:flex; justify-content:space-between; font-weight:600; font-size:13.5px; color:var(--jb-ink)}
+.offer-top .price{font-family:var(--jb-mono)}
+.offer-sub{color:var(--jb-subtle); font-size:var(--jb-fs-meta); margin-top:3px}
+
+.progress{height:4px; background:var(--jb-pane-tone); border-radius:3px; overflow:hidden; margin:10px 0 6px; position:relative}
+.progress > div{height:100%; background:var(--jb-green); transition:width .5s}
+.progress.indeterminate > div{
+  position:absolute; top:0; bottom:0; width:35%;
+  animation:jb-indet 1.3s ease-in-out infinite;
+}
+@keyframes jb-indet{ 0%{left:-35%} 100%{left:100%} }
+pre{
+  background:var(--jb-pane-tone); border-radius:var(--jb-r-row); padding:9px 10px; font-size:10.5px;
+  color:var(--jb-muted); font-family:var(--jb-mono); overflow-x:auto; white-space:pre-wrap; word-break:break-word;
+  max-height:140px; overflow-y:auto; margin:4px 0 0; border:1px solid var(--jb-hairline);
+}
+.collapsed{display:none}
+.spinner{
+  width:28px; height:28px; border-radius:50%; margin:0 auto 10px;
+  border:3px solid var(--jb-pane-border); border-top-color:var(--jb-ink);
+  animation:spin .8s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spinner.sm{width:13px; height:13px; border-width:2px; margin:0; display:inline-block; vertical-align:-2px}
+#boot-loader{padding:70px 0; text-align:center; color:var(--jb-muted); font-size:13px}
+.skel{height:13px; border-radius:4px; margin:8px 0; background:linear-gradient(90deg, var(--jb-pane-tone) 25%, var(--jb-pane-selected) 37%, var(--jb-pane-tone) 63%); background-size:400% 100%; animation:shimmer 1.4s ease infinite}
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:0 0}}
+.toast{
+  position:fixed; left:14px; right:14px; bottom:calc(14px + env(safe-area-inset-bottom));
+  background:var(--jb-ink); color:#fff; border-radius:var(--jb-r-row); padding:12px 14px;
+  font-size:13px; display:none; z-index:50; box-shadow:0 8px 24px rgba(16,24,40,.25);
+}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="title">jambuGPU</span>
+  <span class="summary" id="header-summary">—</span>
+</header>
+
+<div id="boot-loader"><div class="spinner"></div>carregando painel…</div>
+<div id="app" style="display:none">
+
+<!-- Credenciais: cada uma colapsa pra 1 linha de forma independente -->
+<div id="ask-login-vast" class="ask collapsed">
+  <div class="ask-label">⚑ pede você · Vast.ai</div>
+  <input id="vast-key" type="password" placeholder="Vast.ai API key" autocomplete="off">
+  <div class="btn-row">
+    <button class="btn-compact primary" onclick="doLogin()">Salvar chave</button>
+    <button class="btn-compact" onclick="cancelVastEdit()">Cancelar</button>
+  </div>
+  <div class="hint">Fica só em <b>~/.gpu/credentials</b>, neste aparelho — nunca passa pelo chat.
+  Prefere teclado de verdade? Com o USB ligado, abra <b>http://localhost:8787</b> no Mac — é o mesmo painel.</div>
+</div>
+<div class="pane collapsed" id="pane-login-vast-done">
+  <div class="row">
+    <span class="k"><span class="dot ok"></span>Vast.ai</span>
+    <span class="v">conectada<span id="vast-credit"></span> <button class="link" onclick="toggleVast(true)">trocar</button></span>
+  </div>
+</div>
+
+<div id="ask-login-hf" class="ask collapsed">
+  <div class="ask-label">⚑ pede você · Hugging Face (opcional, modelos gated)</div>
+  <input id="hf-token" type="password" placeholder="Hugging Face token" autocomplete="off">
+  <div class="btn-row">
+    <button class="btn-compact primary" onclick="doLoginHf()">Salvar token HF</button>
+    <button class="btn-compact" onclick="hfEditing=false; toggleHf(false,true)">Pular por enquanto</button>
+    <button class="btn-compact" onclick="cancelHfEdit()">Cancelar</button>
+  </div>
+</div>
+<div class="pane collapsed" id="pane-login-hf-done">
+  <div class="row">
+    <span class="k"><span class="dot ok"></span>Hugging Face</span>
+    <span class="v">conectado <button class="link" onclick="toggleHf(true)">trocar</button></span>
+  </div>
+</div>
+<div class="pane collapsed" id="pane-login-hf-skipped">
+  <div class="row">
+    <span class="k"><span class="dot off"></span>Hugging Face</span>
+    <span class="v">pulado <button class="link" onclick="toggleHf(true)">adicionar token</button></span>
+  </div>
+</div>
+
+<div class="pane">
+  <div class="pane-head">Status</div>
+  <div class="row"><span class="k"><span class="dot off" id="dot-model"></span>Modelo</span><span class="v" id="val-model">—</span></div>
+  <div class="row"><span class="k"><span class="dot off" id="dot-gpu"></span>Instância</span><span class="v mono" id="val-gpu">—</span></div>
+  <div class="row"><span class="k"><span class="dot off" id="dot-claude"></span>Sessão Claude</span><span class="v" id="val-claude">—</span></div>
+  <div class="row collapsed" id="row-cost"><span class="k">Custo da sessão</span><span class="v mono" id="val-cost">$0.00</span></div>
+  <div class="row"><span class="k">Timeout de inatividade</span><span class="v" id="val-idle">—<button class="link" onclick="toggleIdleEdit(true)">trocar</button></span></div>
+</div>
+
+<div class="pane collapsed" id="pane-idle-picker">
+  <div class="pane-head">Timeout de inatividade</div>
+  <div class="hint" style="padding:0 14px 6px">Desliga a GPU sozinha depois de tanto tempo sem uso. Mais curto economiza; mais longo evita reprovisionar.</div>
+  <div class="chip-row" id="idle-presets"></div>
+</div>
+
+<!-- Modelo: colapsa para 1 linha quando ja escolhido -->
+<div class="pane collapsed" id="pane-model-picked">
+  <div class="row">
+    <span class="k"><span class="dot ok"></span><span id="picked-model-name">—</span></span>
+    <button class="link" onclick="toggleModelPicker(true)">trocar</button>
+  </div>
+</div>
+
+<div class="pane collapsed" id="pane-model-picker">
+  <div class="pane-head">Escolher modelo <span class="chip" id="leaderboard-age">sincronizando…</span></div>
+  <div class="search-row">
+    <input id="model-search" placeholder="buscar" oninput="renderModels()">
+    <select id="model-sort" onchange="renderModels()">
+      <option value="ugi">UGI ↓</option>
+      <option value="vram">VRAM ↑</option>
+      <option value="compliance">Compliance ↓</option>
+      <option value="context">Contexto ↓</option>
+      <option value="recent">Recente</option>
+    </select>
+  </div>
+  <div class="model-grid" id="model-grid"><div class="skel" style="width:70%"></div><div class="skel" style="width:40%"></div><div class="skel" style="width:60%"></div></div>
+  <div class="body" style="padding-top:4px"><button class="btn-compact" id="btn-sync-leaderboard" onclick="syncLeaderboard()">Sincronizar agora</button></div>
+</div>
+
+<div class="ask collapsed" id="ask-confirm-model">
+  <div class="ask-label">⚑ pede você · confirmar modelo</div>
+  <div id="inspect-body" class="hint"></div>
+  <div class="btn-row" style="margin-top:8px">
+    <button class="btn-compact primary" id="btn-confirm-model" onclick="confirmModel()">Usar este modelo</button>
+    <button class="btn-compact" onclick="document.getElementById('ask-confirm-model').classList.add('collapsed')">Cancelar</button>
+  </div>
+</div>
+
+<div class="pane">
+  <div class="pane-head">Oferta de GPU <span class="chip collapsed" id="offers-age"></span></div>
+  <div class="body"><button class="btn-compact" id="btn-load-offers" onclick="loadOffers()">Ver ofertas (filtradas pro modelo ativo)</button></div>
+  <div id="offers-list"></div>
+</div>
+
+<div class="ask collapsed" id="ask-provision">
+  <div class="ask-label">⚑ pede você · confirmar gasto</div>
+  <div class="approve-row">
+    <div class="hint" id="provision-summary" style="margin-top:0"></div>
+    <button class="btn-approve" id="btn-provision" onclick="confirmProvision()" title="Confirmar e provisionar" aria-label="Confirmar e provisionar">▶</button>
+  </div>
+</div>
+
+<div class="pane collapsed" id="pane-setup-progress">
+  <div class="pane-head" style="display:flex;align-items:center;justify-content:space-between">
+    <span style="display:flex;align-items:center;gap:7px"><span class="spinner sm"></span>Provisionando <span class="chip" id="setup-elapsed" style="font-weight:400"></span></span>
+    <button class="btn-approve" id="btn-cancel-setup" onclick="cancelSetup()" title="Cancelar provisionamento" aria-label="Cancelar provisionamento" style="width:28px;height:28px;font-size:11px;background:var(--jb-red)">■</button>
+  </div>
+  <div class="body">
+    <div class="progress indeterminate"><div></div></div>
+    <div class="hint" id="setup-hint"></div>
+    <pre id="setup-log"></pre>
+  </div>
+</div>
+
+<div class="pane collapsed" id="pane-session">
+  <div class="pane-head">Sessão</div>
+  <div class="body">
+    <div class="btn-row">
+      <button class="btn-compact primary" id="btn-open-claude" onclick="openClaude()" disabled>Abrir Claude Code</button>
+      <button class="btn-compact" onclick="stopClaudeSession()">Encerrar sessão</button>
+    </div>
+  </div>
+</div>
+
+<div class="pane collapsed" id="pane-teardown">
+  <div class="pane-head">Encerrar</div>
+  <div class="body">
+    <div class="btn-row">
+      <button class="btn-compact" onclick="doStop()">Parar GPU</button>
+      <button class="btn-compact" style="color:var(--jb-red); border-color:#f3c7c2" onclick="doDestroy()">Destruir GPU</button>
+    </div>
+    <div class="hint">Parar pausa e ainda cobra disco. Destruir zera a cobrança.</div>
+  </div>
+</div>
+
+</div><!-- #app -->
+<div class="toast" id="toast"></div>
+
+<script>
+let leaderboard = { models: [] };
+let selectedModel = null;
+let selectedOffer = null;
+let offersRaw = [];
+let vastKnownOk = false;
+let hfKnownOk = false;
+let hfSkipped = localStorage.getItem('jambugpu_hf_skipped') === '1';
+let modelKnownPicked = false;
+// "trocar" opens a section for editing; the 4s status poll must NOT
+// auto-collapse it mid-edit (was a real bug: polling raced the user's own
+// open click and closed the field under them within ~4s).
+let vastEditing = false, hfEditing = false, modelEditing = false;
+let setupWasRunning = false;
+let setupStartedAt = 0;
+let offersLoadedAt = 0;
+
+function toast(msg, ms=4000){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(t._h);
+  t._h = setTimeout(()=> t.style.display='none', ms);
+}
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  return r.json().catch(()=>({}));
+}
+function setDot(id, state){ document.getElementById(id).className = 'dot ' + state; }
+function fmtUsd(n){ return n == null ? '—' : '$' + Number(n).toFixed(2); }
+function show(id,on){ document.getElementById(id).classList.toggle('collapsed', !on); }
+
+function toggleVast(editing){
+  if (editing === true) vastEditing = true;
+  if (vastEditing && editing !== true) return; // locked: user is mid-edit, ignore the poll
+  show('ask-login-vast', editing === true || !vastKnownOk);
+  show('pane-login-vast-done', editing !== true && vastKnownOk);
+}
+function cancelVastEdit(){ vastEditing = false; toggleVast(false); }
+
+function toggleHf(editing, skip){
+  if (editing === true) hfEditing = true;
+  if (hfEditing && editing !== true) return; // locked: user is mid-edit, ignore the poll
+  if (skip) { hfSkipped = true; localStorage.setItem('jambugpu_hf_skipped', '1'); hfEditing = false; }
+  if (editing === true) { hfSkipped = false; localStorage.removeItem('jambugpu_hf_skipped'); }
+  const open = editing === true || (!hfKnownOk && !hfSkipped);
+  show('ask-login-hf', open);
+  show('pane-login-hf-done', !open && hfKnownOk);
+  show('pane-login-hf-skipped', !open && !hfKnownOk && hfSkipped);
+}
+function cancelHfEdit(){ hfEditing = false; toggleHf(false); }
+
+function toggleModelPicker(editing){
+  if (editing === true) modelEditing = true;
+  if (modelEditing && editing !== true) return; // locked: user is mid-edit, ignore the poll
+  show('pane-model-picker', editing === true || !modelKnownPicked);
+  show('pane-model-picked', editing !== true && modelKnownPicked);
+}
+
+// ---------------------------------------------------------------- status --
+async function refreshStatus(){
+  let s;
+  try{ s = await api('/api/status'); } catch(e){ return; }
+  if (!s || !s.state) { document.getElementById('header-summary').textContent = 'sem conexão'; return; }
+
+  vastKnownOk = s.vast_ok;
+  toggleVast(false);
+  hfKnownOk = s.hf_ok;
+  toggleHf(false);
+  document.getElementById('vast-credit').textContent = s.vast_credit ? ' · ' + s.vast_credit : '';
+
+  const st = s.status || {};
+  const modelName = st.model ? st.model.split('/').pop() : null;
+  document.getElementById('val-model').textContent = modelName || 'nenhum escolhido';
+  setDot('dot-model', modelName ? 'ok' : 'off');
+  if (modelName){
+    modelKnownPicked = true;
+    document.getElementById('picked-model-name').textContent = modelName;
+    toggleModelPicker(false);
+  }
+
+  const bucketDot = {ready:'ok', inflight:'warn', error:'bad', off:'off'}[s.state_bucket] || 'off';
+  setDot('dot-gpu', bucketDot);
+  document.getElementById('val-gpu').textContent = s.state + (st.instance_id ? ' · ' + st.instance_id.slice(0,8) : '');
+  // Parar/Destruir (and opening/closing a session) only make sense once a GPU is
+  // actually up - showing them mid-provisioning asks "stop/destroy *what*?", a real
+  // gap the user hit. While provisioning, the cancel button lives on that card instead.
+  const gpuUp = s.state_bucket === 'ready' || s.state_bucket === 'error';
+  show('pane-teardown', gpuUp);
+  // A live tmux/Claude Code session is independent of the GPU's reported state -
+  // it runs locally in the chroot. The GPU can auto-stop on idle (it did, live,
+  // during this session) while the session itself is still there to reopen or
+  // close; hiding "Sessão" whenever state isn't "ready" stranded the user with
+  // no way back into a session they could see was active. Show it for either.
+  show('pane-session', gpuUp || s.claude_running);
+
+  // claude_running so means the tmux process is still alive in the chroot -
+  // it says nothing about whether the GPU behind it is still up. Without the
+  // GPU, the model the session talks to is gone even though the process
+  // itself hasn't noticed yet, so "ativa" alone was reporting a session as
+  // healthy when it was actually orphaned. Show that distinction instead of
+  // papering over it.
+  const claudeOrphaned = s.claude_running && !gpuUp;
+  setDot('dot-claude', claudeOrphaned ? 'warn' : (s.claude_running ? 'ok' : 'off'));
+  document.getElementById('val-claude').textContent =
+    claudeOrphaned ? 'ativa (GPU desligada)' : (s.claude_running ? 'ativa' : 'parada');
+  document.getElementById('header-summary').textContent =
+    (modelName ? modelName + ' · ' : '') + s.state +
+    (claudeOrphaned ? ' · Claude órfão' : (s.claude_running ? ' · Claude ativo' : ''));
+
+  if (st.session_cost_usd != null && st.session_cost_usd > 0){
+    show('row-cost', true);
+    document.getElementById('val-cost').textContent = fmtUsd(st.session_cost_usd);
+  }
+
+  const btnOpenClaude = document.getElementById('btn-open-claude');
+  btnOpenClaude.disabled = !(modelName && (s.state_bucket === 'ready' || s.claude_running));
+  btnOpenClaude.textContent = claudeOrphaned
+    ? 'Abrir Claude (só ver)'
+    : (s.claude_running ? 'Abrir Claude (ativa)' : 'Abrir Claude Code');
+  btnOpenClaude.title = claudeOrphaned
+    ? 'GPU desligada - abre só para ver o histórico da sessão'
+    : '';
+
+  const setupRunning = s.setup_running || s.state_bucket === 'inflight';
+  if (setupRunning){
+    show('pane-setup-progress', true);
+    if (!setupStartedAt) setupStartedAt = Date.now();
+    const secs = Math.round((Date.now() - setupStartedAt) / 1000);
+    document.getElementById('setup-elapsed').textContent =
+      String(Math.floor(secs/60)).padStart(2,'0') + ':' + String(secs%60).padStart(2,'0');
+    // an indeterminate bar + a counting timer, both updated every tick regardless of
+    // whether the log printed anything new - a real gap the user hit: with a finite
+    // bar that plateaus and a log that goes quiet for a while (normal - the remote
+    // side can take minutes between lines), the whole card looked frozen/dead.
+    document.getElementById('setup-hint').innerHTML = 'Estado: <b>' + s.state + '</b> — primeira vez: 5–15 min.';
+    refreshSetupLog();
+  } else if (setupWasRunning){
+    // it just stopped - a bug the user actually hit: the panel used to vanish
+    // the instant the process exited, success or failure, with zero feedback,
+    // most commonly because the quoted offer went stale between quote and setup.
+    const r = await fetch('/api/setup/log');
+    const log = await r.text();
+    const failed = /exit [^0]/.test(log) || !/exit 0/.test(log);
+    if (failed){
+      document.getElementById('setup-hint').innerHTML =
+        '<b style="color:var(--jb-red)">Provisionamento falhou.</b> Nada foi cobrado se a oferta sumiu do mercado. ' +
+        'Buscando ofertas atuais de novo abaixo.';
+      document.querySelector('#pane-setup-progress .progress').classList.remove('indeterminate');
+      document.querySelector('#pane-setup-progress .progress > div').style.cssText = 'width:100%;background:var(--jb-red)';
+      toast('Provisionamento falhou — veja o motivo no painel e escolha outra oferta.', 10000);
+      selectedOffer = null;
+      show('ask-provision', false);
+      loadOffers(); // the quote the user acted on is now known-stale; never leave them
+                     // picking from the same dead list again
+    } else {
+      show('pane-setup-progress', false);
+    }
+    setupWasRunning = false;
+    setupStartedAt = 0;
+  }
+  if (setupRunning) setupWasRunning = true;
+}
+let idleCurrent = null, idleEditing = false;
+async function loadLifecycle(){
+  if (idleEditing) return; // nao fecha/pisca o seletor embaixo do dedo de quem esta escolhendo
+  const r = await api('/api/lifecycle');
+  if (!r.ok) return;
+  idleCurrent = r.idle_timeout;
+  document.getElementById('val-idle').innerHTML =
+    idleCurrent + ' <button class="link" onclick="toggleIdleEdit(true)">trocar</button>';
+  const box = document.getElementById('idle-presets');
+  box.innerHTML = r.presets.map(p =>
+    `<button class="chip-btn${p === idleCurrent ? ' active' : ''}" onclick="saveIdleTimeout('${p}')">${p}</button>`
+  ).join('');
+}
+function toggleIdleEdit(v){ idleEditing = v; show('pane-idle-picker', v); }
+async function saveIdleTimeout(v){
+  // fetch pode rejeitar (rede instavel, servidor ocupado no meio de um
+  // provisionamento) - sem o catch isso parava a funcao em silencio: nenhum
+  // toast, picker aberto do mesmo jeito, parecendo "travado" sem avisar nada.
+  let r;
+  try{ r = await api('/api/lifecycle', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({idle_timeout: v})}); }
+  catch(e){ toast('Falhou: sem resposta do servidor.', 10000); return; }
+  toast(r.ok ? 'Timeout atualizado para ' + v + '.' : 'Falhou: ' + r.error, r.ok ? 4000 : 10000);
+  if (r.ok){ toggleIdleEdit(false); loadLifecycle(); }
+}
+async function cancelSetup(){
+  const btn = document.getElementById('btn-cancel-setup');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner sm" style="border-color:rgba(255,255,255,.3); border-top-color:#fff"></span>';
+  const r = await api('/api/setup/cancel', {method:'POST'});
+  setupWasRunning = false; setupStartedAt = 0; // handled here directly - don't let
+                           // the next status tick also fire the generic failure toast
+  btn.disabled = false; btn.innerHTML = '■';
+  toast(r.ok ? 'Provisionamento cancelado.' : 'Falhou: ' + r.error, r.ok ? 4000 : 10000);
+  show('pane-setup-progress', false);
+  selectedOffer = null;
+  show('ask-provision', false);
+  refreshStatus();
+}
+async function refreshSetupLog(){
+  const r = await fetch('/api/setup/log');
+  const txt = await r.text();
+  if (txt) document.getElementById('setup-log').textContent = txt;
+}
+
+// ----------------------------------------------------------------- login --
+async function doLogin(){
+  const key = document.getElementById('vast-key').value.trim();
+  if (!key) return;
+  toast('Validando chave...');
+  const r = await api('/api/login', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({provider:'vast', key})});
+  toast(r.ok ? 'Chave salva.' : 'Falhou: ' + (r.text || r.error || ''));
+  document.getElementById('vast-key').value = '';
+  if (r.ok) vastEditing = false; // only release the edit lock on success - keep it open to retry on failure
+  refreshStatus();
+}
+async function doLoginHf(){
+  const token = document.getElementById('hf-token').value.trim();
+  if (!token) return;
+  const r = await api('/api/login/hf', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({token})});
+  toast(r.ok ? 'Token HF salvo.' : 'Falhou: ' + (r.text || r.error || ''));
+  document.getElementById('hf-token').value = '';
+  if (r.ok) hfEditing = false;
+  refreshStatus();
+}
+
+// ------------------------------------------------------------ leaderboard --
+async function loadLeaderboard(){
+  leaderboard = await api('/api/leaderboard');
+  const tag = document.getElementById('leaderboard-age');
+  tag.textContent = (leaderboard.models || []).length + ' · ' + (leaderboard.snapshotDate || '?');
+  renderModels();
+}
+async function syncLeaderboard(){
+  const btn = document.getElementById('btn-sync-leaderboard');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner sm"></span> Sincronizando...';
+  const r = await api('/api/leaderboard/sync', {method:'POST'});
+  btn.disabled = false; btn.textContent = 'Sincronizar agora';
+  if (r.ok) { leaderboard = r.data; toast('Atualizado.'); renderModels();
+    document.getElementById('leaderboard-age').textContent = (leaderboard.models||[]).length + ' · ' + leaderboard.snapshotDate;
+  } else toast('Falhou: ' + r.error);
+}
+function renderModels(){
+  const q = (document.getElementById('model-search').value || '').toLowerCase();
+  const sort = document.getElementById('model-sort').value;
+  let list = (leaderboard.models || []).filter(m =>
+    !q || (m.name||'').toLowerCase().includes(q) || (m.creator||'').toLowerCase().includes(q) || (m.hfRepo||'').toLowerCase().includes(q)
+  );
+  const cmp = {
+    ugi: (a,b)=> (b.ugiScore||0)-(a.ugiScore||0),
+    vram: (a,b)=> (a.vramQ4GB||1e9)-(b.vramQ4GB||1e9),
+    compliance: (a,b)=> (b.complianceRate||0)-(a.complianceRate||0),
+    context: (a,b)=> (b.contextLength||0)-(a.contextLength||0),
+    recent: (a,b)=> new Date(b.releaseDate||0) - new Date(a.releaseDate||0),
+  }[sort];
+  list = list.slice().sort(cmp).slice(0, 60);
+  const grid = document.getElementById('model-grid');
+  if (!list.length){ grid.innerHTML = '<div class="hint">nada encontrado</div>'; return; }
+  grid.innerHTML = list.map(m => `
+    <div class="model-row ${selectedModel && selectedModel.id===m.id ? 'sel':''}" onclick='pickModel(${JSON.stringify(m.id)})'>
+      <div class="model-top">
+        <span class="model-name">${m.name || m.hfRepo || m.id || '(sem nome)'}</span>
+        <span class="pill good">UGI ${m.ugiScore ?? '?'}</span>
+      </div>
+      <div class="model-creator">${m.creator} · ${m.hfRepo}</div>
+      <div class="model-metrics">
+        <span class="pill">${m.paramsBillions}B</span>
+        <span class="pill">ctx ${Math.round((m.contextLength||0)/1024)}k</span>
+        <span class="pill ${m.complianceRate>=95?'good':'warn'}">compl. ${m.complianceRate ?? '?'}%</span>
+        <span class="pill">VRAM Q4 ~${m.vramQ4GB ?? '?'}GB</span>
+      </div>
+    </div>
+  `).join('');
+}
+function pickModel(id){
+  selectedModel = (leaderboard.models || []).find(m => m.id === id);
+  renderModels();
+  previewModel();
+}
+async function previewModel(){
+  if (!selectedModel) return;
+  show('ask-confirm-model', true);
+  document.getElementById('inspect-body').textContent = 'Consultando gpu4agents (gpu inspect-model)...';
+  const r = await api('/api/models/inspect', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({repo: selectedModel.hfRepo})});
+  if (!r.ok){
+    document.getElementById('inspect-body').innerHTML = `falhou: ${r.error}`;
+    return;
+  }
+  const d = r.data;
+  document.getElementById('inspect-body').innerHTML = `
+    <b>${selectedModel.name}</b> (${selectedModel.hfRepo})<br><br>
+    Dataset (${leaderboard.snapshotDate}): UGI ${selectedModel.ugiScore}, compliance ${selectedModel.complianceRate}%,
+    VRAM Q4 informativo ~${selectedModel.vramQ4GB} GB.<br><br>
+    <b>gpu4agents (real)</b>: engine vLLM, VRAM sugerida <b>${d.suggested_min_vram_gb} GB</b>
+    (${d.param_dtype || '?'}), contexto ${d.suggested_context_length}.<br><br>
+    O número que vale pra provisionar é o do gpu4agents — o Q4 do dataset é só comparativo entre modelos.
+  `;
+}
+async function confirmModel(){
+  if (!selectedModel) return;
+  toast('Gravando perfil...');
+  const r = await api('/api/models/select', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({repo: selectedModel.hfRepo})});
+  if (r.ok){
+    toast('Modelo ativo: ' + selectedModel.name);
+    show('ask-confirm-model', false);
+    modelEditing = false;
+    refreshStatus();
+  } else toast('Falhou: ' + r.error);
+}
+
+// -------------------------------------------------------------- offers ---
+async function loadOffers(auto){
+  const btn = document.getElementById('btn-load-offers');
+  if (!auto){
+    btn.disabled = true; btn.innerHTML = '<span class="spinner sm"></span> Buscando...';
+    const box = document.getElementById('offers-list');
+    box.innerHTML = '<div style="padding:10px 14px"><div class="skel" style="width:90%"></div><div class="skel" style="width:70%"></div></div>';
+  }
+  const r = await api('/api/offers');
+  if (!auto){ btn.disabled = false; btn.textContent = 'Ver ofertas (filtradas pro modelo ativo)'; }
+  const box = document.getElementById('offers-list');
+  if (!r.ok){ if (!auto) { box.innerHTML = ''; toast('Falhou: ' + r.error); } return; }
+  offersRaw = r.offers;
+  offersLoadedAt = Date.now();
+  tickOffersAge();
+  if (!offersRaw.length){ box.innerHTML = '<div class="hint" style="padding:0 14px 10px">nenhuma oferta compatível agora.</div>'; return; }
+  box.innerHTML = offersRaw.map((o,i) => `
+    <div class="offer-row" data-i="${i}" onclick="selectOffer(${i})">
+      <div class="offer-top"><span>${o.gpu} ×${o.count}</span><span class="price">$${(o.hourly_cost_usd ?? 0).toFixed(3)}/h</span></div>
+      <div class="offer-sub">${Math.round(o.vram_gb)}GB VRAM · ${Math.round(o.disk_gb)}GB disco${o.region ? ' · '+o.region : ''}</div>
+    </div>
+  `).join('');
+}
+function tickOffersAge(){
+  const chip = document.getElementById('offers-age');
+  if (!offersLoadedAt){ chip.classList.add('collapsed'); return; }
+  chip.classList.remove('collapsed');
+  const ageS = Math.round((Date.now() - offersLoadedAt) / 1000);
+  chip.textContent = ageS < 5 ? 'atualizado agora' : 'atualizado há ' + ageS + 's';
+  // offers are a live, changing market (one quote went stale mid-setup earlier) -
+  // keep the visible list fresh on its own, but never yank it out from under the
+  // user while they're actively looking at a pending spend decision.
+  const askOpen = !document.getElementById('ask-provision').classList.contains('collapsed');
+  if (ageS >= 30 && offersRaw.length && !askOpen && !setupWasRunning) loadOffers(true);
+}
+setInterval(tickOffersAge, 4000);
+function selectOffer(i){
+  selectedOffer = offersRaw[i];
+  document.querySelectorAll('.offer-row').forEach(el => el.classList.remove('sel'));
+  document.querySelector(`.offer-row[data-i="${i}"]`).classList.add('sel');
+  document.getElementById('provision-summary').innerHTML =
+    `<b>${selectedOffer.gpu}</b> × ${selectedOffer.count} — ${Math.round(selectedOffer.vram_gb)}GB VRAM<br>
+     <b>$${(selectedOffer.hourly_cost_usd ?? 0).toFixed(3)}/h</b> — começa a cobrar ao confirmar.`;
+  show('ask-provision', true);
+}
+async function confirmProvision(){
+  if (!selectedOffer) return;
+  const btn = document.getElementById('btn-provision');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner sm" style="border-color:rgba(255,255,255,.3); border-top-color:#fff"></span>';
+  const r = await api('/api/setup', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({offer_id: selectedOffer.id})});
+  toast(r.ok ? 'Provisionamento iniciado.' : 'Falhou: ' + r.error);
+  btn.disabled = false; btn.innerHTML = '▶';
+  if (r.ok){
+    setupStartedAt = 0;
+    document.querySelector('#pane-setup-progress .progress').classList.add('indeterminate');
+    document.querySelector('#pane-setup-progress .progress > div').style.cssText = '';
+  }
+  show('ask-provision', false);
+  refreshStatus();
+}
+
+// -------------------------------------------------------------- claude ---
+async function openClaude(){
+  toast('Abrindo sessão...');
+  const r = await api('/api/claude/start', {method:'POST'});
+  // window.open() here was silently blocked as a popup: it fires after an
+  // `await`, so the browser no longer sees it as tied to the click - navigating
+  // the same tab avoids that entirely and is simpler for a single-purpose device.
+  if (r.ok) location.href = '/terminal';
+  else toast('Falhou: ' + r.error, 8000);
+  refreshStatus();
+}
+async function stopClaudeSession(){
+  await api('/api/claude/stop', {method:'POST'});
+  toast('Sessão encerrada.');
+  refreshStatus();
+}
+async function doStop(){
+  if (!confirm('Parar a GPU? Continua cobrando o disco até destruir.')) return;
+  const r = await api('/api/stop', {method:'POST'});
+  toast(r.ok ? 'GPU parada.' : 'Falhou: ' + r.text, r.ok ? 4000 : 10000);
+  refreshStatus();
+}
+async function doDestroy(){
+  if (!confirm('Destruir a GPU de vez? Isso para toda cobrança.')) return;
+  const r = await api('/api/destroy', {method:'POST'});
+  toast(r.ok ? 'GPU destruída.' : 'Falhou: ' + r.text, r.ok ? 4000 : 10000);
+  refreshStatus();
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+
+Promise.allSettled([loadLeaderboard(), refreshStatus(), loadLifecycle()]).then(() => {
+  document.getElementById('boot-loader').style.display = 'none';
+  document.getElementById('app').style.display = '';
+});
+setInterval(refreshStatus, 4000);
+// o valor exibido do timeout de inatividade so era lido uma vez, no load da
+// pagina - se algo mudasse gpu.yaml nesse meio tempo (ex: o provisionamento),
+// a tela ficava mostrando o valor antigo pra sempre ate um F5, parecendo
+// "travado". Reaproveita o mesmo ciclo de poll do status pra manter em dia.
+setInterval(loadLifecycle, 4000);
+</script>
+</body>
+</html>
