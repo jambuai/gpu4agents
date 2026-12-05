@@ -1094,24 +1094,51 @@ class Engine:
 
     def _runtime_tail(self, state: RuntimeState, limit: int) -> list[str]:
         """The model server's last log lines from the watchdog, or [] (never raises)."""
+        return self._endpoint_tail(state, "runtime", limit)
+
+    def _endpoint_tail(self, state: RuntimeState, name: str, limit: int) -> list[str]:
+        """The last log lines of one endpoint's server (`runtime` = primary), or
+        [] (never raises). A secondary's log is served by name once published."""
         try:
             client = self.beacon(state)
-            return list(client.logs("runtime", limit)) if client is not None else []
+            return list(client.logs(name, limit)) if client is not None else []
         except Exception:  # noqa: BLE001 - best effort, for progress and post-mortems
             return []
 
+    def _failure_sections(self, state: RuntimeState, limit: int) -> list[tuple[str, list[str]]]:
+        """Every served endpoint's log tail, primary first, empty ones dropped.
+        With services this is more than the primary, so a failed secondary's own
+        log is saved, not just the primary's (which may have come up fine)."""
+        sections: list[tuple[str, list[str]]] = []
+        primary = self._endpoint_tail(state, "runtime", limit)
+        if primary:
+            sections.append(("model (primary)", primary))
+        for sm in self.config.served_models():
+            if sm.is_primary:
+                continue
+            tail = self._endpoint_tail(state, sm.name, limit)
+            if tail:
+                sections.append((f"{sm.name} (service)", tail))
+        return sections
+
     def _keep_failure_log(self, state: RuntimeState) -> None:
-        """Save the server log before the machine (and the log) is destroyed."""
-        tail = self._runtime_tail(state, 300)
-        if not tail:
+        """Save every server's log before the machine (and the logs) is destroyed."""
+        sections = self._failure_sections(state, 300)
+        if not sections:
             return
         path = Path(self.store.logs_dir) / f"setup-failure-{state.instance_id}.log"
+        body = "\n\n".join(
+            f"===== {label} =====\n" + "\n".join(lines) for label, lines in sections
+        )
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("\n".join(tail) + "\n")
+            path.write_text(body + "\n")
         except OSError:
             path = None
-        self.echo("! the model server's last lines:")
+        # Echo the last section: with services the failing secondary is appended
+        # after the primary, so this shows the log that actually matters.
+        label, tail = sections[-1]
+        self.echo(f"! the model server's last lines [{label}]:")
         for line in tail[-15:]:
             self.echo(f"    {line[:200]}")
         if path is not None:
@@ -1548,13 +1575,27 @@ class Engine:
             def _abort(_state=state) -> Optional[str]:
                 return self._instance_gone(_state)
 
-            wait_for_healthy(
-                health,
-                timeout=self.config.startup_timeout_s,
-                interval=self.config.health_interval_s,
-                on_attempt=_progress,
-                should_abort=_abort,
-            )
+            try:
+                wait_for_healthy(
+                    health,
+                    timeout=self.config.startup_timeout_s,
+                    interval=self.config.health_interval_s,
+                    on_attempt=_progress,
+                    should_abort=_abort,
+                )
+            except RuntimeStartupError as exc:
+                # Surface THIS endpoint's own log, not the primary's: a secondary
+                # that never answers leaves the user blind otherwise.
+                tail = self._endpoint_tail(state, sm.name, STARTUP_FAILURE_LOG_LINES)
+                detail = (
+                    "\nLast lines of its log:\n" + "\n".join("  " + line for line in tail)
+                    if tail
+                    else " (its log is empty or unreadable on the instance)"
+                )
+                raise RuntimeStartupError(
+                    f"endpoint '{sm.name}' ({rt.describe()}) did not become healthy: {exc}."
+                    + detail
+                ) from exc
             self.echo(f"+ endpoint ready: {sm.name} at {url}")
 
     def _runtime_exited(self, state: RuntimeState) -> Optional[str]:

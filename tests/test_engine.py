@@ -1173,6 +1173,34 @@ def test_wait_secondary_endpoint_missing_port_raises(write_config):
     assert "transcription" in str(exc.value)
 
 
+def test_wait_secondary_failure_shows_its_own_log(write_config, monkeypatch):
+    # When a secondary never answers health, the error must carry THAT endpoint's
+    # log, not the primary's (which may have come up fine) — otherwise the user
+    # is blind to why the secondary died.
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+
+    def _boom(*a, **k):
+        raise RuntimeStartupError("last probe: ConnectError")
+
+    monkeypatch.setattr("gpu4agents.core.engine.wait_for_healthy", _boom)
+
+    class _Beacon:
+        def logs(self, name="runtime", lines=200):
+            return ["whisper OOM at layer 3"] if name == "transcription" else ["primary fine"]
+
+        def try_request(self, *a, **k):
+            return None
+
+    monkeypatch.setattr(eng, "beacon", lambda _s: _Beacon())
+
+    with pytest.raises(RuntimeStartupError) as exc:
+        eng._wait_secondary_endpoints(_state_with({"transcription": ("http://host:8001", 8001)}))
+    msg = str(exc.value)
+    assert "transcription" in msg and "whisper OOM at layer 3" in msg
+    assert "primary fine" not in msg
+
+
 # -- services: gpu run --endpoint targets a named endpoint -------------------
 
 
