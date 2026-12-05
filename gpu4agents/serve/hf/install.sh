@@ -28,7 +28,19 @@ for name in ("torch", "torchvision", "torchaudio"):
         pass
 EOF
 echo "jambu-serve: installing $packages"
-# shellcheck disable=SC2086 - the package list is meant to split
-PIP_ROOT_USER_ACTION=ignore "$PY" -m pip install --quiet --no-cache-dir \
-  --disable-pip-version-check -c "$constraints" $packages
+run_pip() {
+  # shellcheck disable=SC2086 - the package list is meant to split
+  PIP_ROOT_USER_ACTION=ignore "$PY" -m pip install --quiet --no-cache-dir \
+    --disable-pip-version-check -c "$constraints" $packages
+}
+# Several model servers on one instance each run this into the SAME environment,
+# concurrently. Two pip installs writing the same site-packages race and leave a
+# half-written package that fails to import, so a secondary server crashes before
+# it ever binds its port. flock makes the installs take turns; by the time the
+# second runs, the shared packages are already satisfied and it only adds its own.
+if command -v flock >/dev/null 2>&1; then
+  ( flock 9; run_pip ) 9>/tmp/jambu-serve-install.lock
+else
+  run_pip
+fi
 rm -f "$constraints"
