@@ -999,3 +999,123 @@ def test_set_deadline_goes_through_the_engine_to_the_watchdog(config, tmp_path):
     eng.beacon = lambda state: Client()
     assert eng.set_deadline(5000.0) == 5001.0
     assert sent == [5000.0]
+
+
+# -- services: deploy and reconcile a set of model servers -------------------
+
+import types  # noqa: E402
+
+_HF_SVC = {
+    "name": "transcription",
+    "model": {"id": "openai/whisper-large-v3", "task": "transcription"},
+    "runtime": {"engine": "hf", "port": 8001},
+}
+
+
+def test_service_runtimes_excludes_vllm_primary(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    assert [name for name, _ in eng._service_runtimes()] == ["transcription"]
+
+
+def test_service_runtimes_includes_hf_primary(write_config):
+    config = write_config(
+        model={"id": "org/chat", "task": "chat"},
+        runtime={"engine": "hf", "port": 8000},
+        services=[_HF_SVC],
+    )
+    eng = make_engine(config)
+    assert sorted(name for name, _ in eng._service_runtimes()) == ["model", "transcription"]
+
+
+def _spec():
+    return types.SimpleNamespace(directory="dir", command="cmd", setup=None, env={}, exclude=[])
+
+
+def _running_job(jid, name, digest):
+    return {"id": jid, "service": True, "state": "running", "label": f"service:{name}", "digest": digest}
+
+
+class _FakeJobs:
+    def __init__(self, running):
+        self._running = running
+        self.cancelled = []
+
+    def ensure_runner(self):
+        pass
+
+    def list(self):
+        return list(self._running)
+
+    def cancel(self, jid):
+        self.cancelled.append(str(jid))
+
+    def info(self, jid):
+        return {"state": "done"}
+
+
+class _FakeClient:
+    def __init__(self):
+        self.started = False
+
+    def mark_starting(self):
+        self.started = True
+
+
+def _setup_deploy(engine, monkeypatch, running, wanted):
+    client = _FakeClient()
+    jobs = _FakeJobs(running)
+    submitted = []
+    monkeypatch.setattr(engine, "beacon", lambda _s: client)
+    monkeypatch.setattr("gpu4agents.core.engine.JobClient", lambda _c: jobs)
+    monkeypatch.setattr(engine, "_wanted_services", lambda _s: wanted)
+    monkeypatch.setattr(engine, "_wait_job_end", lambda *a, **k: None)
+    monkeypatch.setattr(engine.store, "save", lambda _s: None)
+
+    def _fake_submit(state, j, directory, command, *, setup, env, exclude, label, service, digest):
+        submitted.append((label, digest))
+        return {"id": f"new-{label}"}
+
+    monkeypatch.setattr(engine, "_submit", _fake_submit)
+    return client, jobs, submitted
+
+
+def _dummy_state():
+    return types.SimpleNamespace(model_id=None)
+
+
+def test_deploy_services_starts_each_missing(engine, monkeypatch):
+    wanted = [("model", _spec(), "d1"), ("transcription", _spec(), "d2")]
+    client, jobs, submitted = _setup_deploy(engine, monkeypatch, running=[], wanted=wanted)
+    ids = engine._deploy_service(_dummy_state())
+    assert {lbl for lbl, _ in submitted} == {"service:model", "service:transcription"}
+    assert client.started is True
+    assert set(ids) == {"new-service:model", "new-service:transcription"}
+
+
+def test_deploy_services_leaves_matching_running(engine, monkeypatch):
+    running = [_running_job("j1", "model", "d1")]
+    wanted = [("model", _spec(), "d1"), ("transcription", _spec(), "d2")]
+    client, jobs, submitted = _setup_deploy(engine, monkeypatch, running, wanted)
+    ids = engine._deploy_service(_dummy_state())
+    assert jobs.cancelled == []
+    assert {lbl for lbl, _ in submitted} == {"service:transcription"}
+    assert "j1" in ids
+
+
+def test_deploy_services_restarts_on_digest_change(engine, monkeypatch):
+    running = [_running_job("j1", "transcription", "old")]
+    wanted = [("transcription", _spec(), "new")]
+    client, jobs, submitted = _setup_deploy(engine, monkeypatch, running, wanted)
+    engine._deploy_service(_dummy_state())
+    assert jobs.cancelled == ["j1"]
+    assert {lbl for lbl, _ in submitted} == {"service:transcription"}
+
+
+def test_deploy_services_stops_removed(engine, monkeypatch):
+    running = [_running_job("j1", "model", "d1"), _running_job("j2", "oldasr", "dx")]
+    wanted = [("model", _spec(), "d1")]
+    client, jobs, submitted = _setup_deploy(engine, monkeypatch, running, wanted)
+    engine._deploy_service(_dummy_state())
+    assert jobs.cancelled == ["j2"]
+    assert submitted == []

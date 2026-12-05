@@ -1162,7 +1162,7 @@ class Engine:
             self._connect_watchdog(state)
             self._start_fetch(state)
 
-            if self.runtime.service:
+            if self.runtime.service or self.config.has_services:
                 self._deploy_service(state)
             if self.config.runtime.engine != "none":
                 self._wait_runtime(state)
@@ -1773,46 +1773,109 @@ class Engine:
     # model servers deployed as service jobs (runtime/service.py)
     # ------------------------------------------------------------------
 
-    def _deploy_service(self, state: RuntimeState, force: bool = False) -> str:
-        """Start the configured model server unless that exact one already runs."""
+    def _service_runtimes(self) -> list[tuple[str, ModelRuntime]]:
+        """Every model endpoint deployed as a service job: the primary when its
+        engine is a service engine, plus each secondary (always hf/custom)."""
+        out: list[tuple[str, ModelRuntime]] = []
+        for served in self.config.served_models():
+            rt = runtime_registry.get(served.config)
+            if rt.service:
+                out.append((served.name, rt))
+        return out
+
+    def _wanted_services(self, state: RuntimeState) -> list[tuple[str, Any, str]]:
+        """(endpoint name, service spec, content digest) for every service to run."""
+        wanted: list[tuple[str, Any, str]] = []
+        for name, rt in self._service_runtimes():
+            spec = rt.service_spec()  # type: ignore[attr-defined]
+            spec.env["JAMBU_API_KEY"] = self.api_key_for(state)
+            wanted.append((name, spec, spec.digest()))
+        return wanted
+
+    @staticmethod
+    def _endpoint_of(job: dict) -> str:
+        """The endpoint name a running service job serves, read from its label.
+
+        A service job is labelled ``service:<endpoint>``; a legacy job labelled
+        plain ``service`` (from before named endpoints) is the ``model`` endpoint.
+        """
+        label = job.get("label") or ""
+        prefix = SERVICE_LABEL + ":"
+        if label.startswith(prefix):
+            return label[len(prefix):]
+        return "model"
+
+    def _deploy_service(self, state: RuntimeState, force: bool = False) -> list[str]:
+        """Reconcile the running service model servers with the configured set.
+
+        Leaves a service running when its endpoint name and digest both match;
+        (re)starts one that is missing or whose code/model changed; stops one no
+        longer configured. Returns the job ids now serving.
+        """
         client = self.beacon(state)
         if client is None or not self.config.lifecycle.watchdog.enabled:
             raise ConfigError(
-                f"runtime.engine: {self.config.runtime.engine} runs its model server through "
-                "the machine's watchdog; set lifecycle.watchdog.enabled: true"
+                "a model server deployed as a service runs through the machine's "
+                "watchdog; set lifecycle.watchdog.enabled: true"
             )
         jobs = JobClient(client)
         jobs.ensure_runner()
-        spec = self.runtime.service_spec()  # type: ignore[attr-defined]
-        spec.env["JAMBU_API_KEY"] = self.api_key_for(state)
-        digest = spec.digest()
+        wanted = self._wanted_services(state)
+        wanted_names = {name for name, _, _ in wanted}
         running = [j for j in jobs.list() if j.get("service") and j.get("state") == "running"]
-        if not force:
-            for job in running:
-                if job.get("digest") == digest:
-                    self.echo(f"= model server {job['id']} already running")
-                    return str(job["id"])
-        for job in running:
-            self.echo(f"~ stopping model server {job['id']} (the model or its code changed)")
-            jobs.cancel(job["id"])
-            self._wait_job_end(jobs, str(job["id"]))
-        client.mark_starting()
-        record = self._submit(
-            state,
-            jobs,
-            spec.directory,
-            spec.command,
-            setup=spec.setup,
-            env=spec.env,
-            exclude=spec.exclude,
-            label=SERVICE_LABEL,
-            service=True,
-            digest=digest,
-        )
+        by_name: dict[str, list[dict]] = {}
+        for j in running:
+            by_name.setdefault(self._endpoint_of(j), []).append(j)
+
+        keep: list[str] = []
+        to_start: list[tuple[str, Any, str]] = []
+        to_cancel: list[dict] = []
+        for name, spec, digest in wanted:
+            existing = by_name.get(name, [])
+            match = None if force else next((j for j in existing if j.get("digest") == digest), None)
+            if match is not None:
+                keep.append(str(match["id"]))
+                self.echo(f"= model server {match['id']} ({name}) already running")
+                to_cancel += [j for j in existing if str(j["id"]) != str(match["id"])]
+            else:
+                to_start.append((name, spec, digest))
+                to_cancel += existing
+        for j in running:  # services no longer configured
+            if self._endpoint_of(j) not in wanted_names:
+                to_cancel.append(j)
+
+        seen: set[str] = set()
+        for j in to_cancel:
+            jid = str(j["id"])
+            if jid in seen:
+                continue
+            seen.add(jid)
+            self.echo(f"~ stopping model server {jid} ({self._endpoint_of(j)})")
+            jobs.cancel(j["id"])
+            self._wait_job_end(jobs, jid)
+
+        started = list(keep)
+        if to_start:
+            client.mark_starting()
+        for name, spec, digest in to_start:
+            record = self._submit(
+                state,
+                jobs,
+                spec.directory,
+                spec.command,
+                setup=spec.setup,
+                env=spec.env,
+                exclude=spec.exclude,
+                label=f"{SERVICE_LABEL}:{name}",
+                service=True,
+                digest=digest,
+            )
+            self.echo(f"+ model server {record['id']} starting ({name})")
+            started.append(str(record["id"]))
+
         state.model_id = self.config.model.id
         self.store.save(state)
-        self.echo(f"+ model server {record['id']} starting ({self.runtime.describe()})")
-        return str(record["id"])
+        return started
 
     def _wait_job_end(self, jobs: JobClient, job_id: str, timeout: float = 60.0) -> None:
         deadline = time.time() + timeout
@@ -1824,10 +1887,10 @@ class Engine:
 
     def redeploy(self) -> RuntimeState:
         """Restart the model server on the running machine, same settings or not."""
-        if not self.runtime.service:
+        if not (self.runtime.service or self.config.has_services):
             raise ConfigError(
-                "only runtime.engine: hf or custom redeploys in place; vLLM's command is "
-                "fixed at rent time (`gpu setup --recreate`)"
+                "only hf/custom runtimes and secondary services redeploy in place; a vLLM "
+                "or llama primary's command is fixed at rent time (`gpu setup --recreate`)"
             )
         with self.store.process_lock():
             state = self._reconcile(self.store.load())
