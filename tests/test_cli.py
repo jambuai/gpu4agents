@@ -733,9 +733,16 @@ def test_init_claude_maps_reasoning_effort_so_it_does_not_400(tmp_path, monkeypa
     assert pol.on_unsupported == "drop"
 
 
-def test_run_help_shows_endpoint_option():
-    result = runner.invoke(app, ["run", "--help"])
-    assert result.exit_code == 0 and "--endpoint" in result.output
+def test_run_has_endpoint_option():
+    # Assert the option is wired on the command, not that it shows in --help:
+    # the rendered help is width- and rich/click-version-dependent, so a narrow
+    # CI terminal wraps "--endpoint" and a substring check on the text is flaky.
+    import typer
+
+    run_cmd = typer.main.get_command(app).commands["run"]
+    opt_names = [opt for param in run_cmd.params for opt in param.opts]
+    assert "--endpoint" in opt_names
+    assert runner.invoke(app, ["run", "--help"]).exit_code == 0
 
 
 def test_render_endpoints_smoke():
