@@ -113,6 +113,7 @@ def build_agent_config(
     activity_probe: Optional[dict] = None,
     runtime_pid_path: Optional[str] = None,
     runtime_log_path: Optional[str] = None,
+    probes: Optional[list] = None,
     stop_keeps_disk: bool = False,
 ) -> dict:
     """Config the remote agent reads at boot.
@@ -120,6 +121,12 @@ def build_agent_config(
     ``activity_probe`` lets inference traffic that bypasses `gpu run` count as
     activity, e.g. ``{"kind": "prometheus", "url": ".../metrics",
     "gauges": [...], "counters": [...]}``.
+
+    ``probes`` is the multi-endpoint form: one such spec per model endpoint
+    (each with a ``name``). When present the agent counts traffic on every one
+    of them, so the machine is idle only when all are quiet. The singular
+    ``activity_probe`` is kept for the single-model case and for reading a
+    machine booted before ``probes`` existed.
 
     ``runtime_pid_path`` lets the agent tell a dead model server from a slow
     one; ``logs`` names the files its ``/logs`` route may serve.
@@ -148,6 +155,8 @@ def build_agent_config(
         config["runtime_pid_path"] = runtime_pid_path
     if activity_probe:
         config["activity_probe"] = dict(activity_probe)
+    if probes:
+        config["probes"] = [dict(p) for p in probes]
     return config
 
 

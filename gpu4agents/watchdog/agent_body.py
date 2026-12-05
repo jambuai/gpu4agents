@@ -590,16 +590,18 @@ def traffic_seen(totals, previous, gauges, counters):
 def probe_once(spec, previous):
     """One scrape. Returns the new baseline (the old one on error)."""
     now = time.time()
+    key = spec.get("name") or spec.get("url")
     try:
         with urllib.request.urlopen(spec["url"], timeout=5) as response:
             text = response.read().decode("utf-8", "replace")
         totals = parse_prometheus(text)
     except Exception as exc:  # noqa: BLE001 - a probe error is never activity
         with _LOCK:
-            _PROBE.update({"ok": False, "at": now, "error": str(exc)})
-            last_logged = _PROBE.get("error_logged_at") or 0
+            entry = _PROBE.setdefault(key, {})
+            entry.update({"ok": False, "at": now, "error": str(exc), "url": spec.get("url")})
+            last_logged = entry.get("error_logged_at") or 0
             if now - last_logged >= PROBE_ERROR_LOG_EVERY_S:
-                _PROBE["error_logged_at"] = now
+                entry["error_logged_at"] = now
                 log_event("activity_probe_error", url=spec.get("url"), error=str(exc))
         return previous
 
@@ -612,9 +614,10 @@ def probe_once(spec, previous):
         if value is not None:
             summary[name] = value
     with _LOCK:
-        _PROBE.update({"ok": True, "at": now, "error": None, "values": summary})
+        entry = _PROBE.setdefault(key, {})
+        entry.update({"ok": True, "at": now, "error": None, "values": summary, "url": spec.get("url")})
         if traffic:
-            _PROBE["last_traffic_at"] = now
+            entry["last_traffic_at"] = now
         # The server answers only once the model is loaded. Without this the
         # startup grace (most of an hour) held the idle clock whenever the
         # CLI's /ready never arrived, e.g. after a restart it did not follow.
@@ -651,19 +654,51 @@ def probe_spec():
     return spec
 
 
+def probe_specs():
+    """Every activity probe to run: the ``probes`` list (one per model endpoint)
+    when present, else the legacy singular ``activity_probe``.
+
+    Any endpoint's traffic bumps the shared last_activity, so the machine is
+    idle only when all probes are quiet.
+    """
+    raw = _CONFIG.get("probes")
+    if isinstance(raw, list) and raw:
+        specs = []
+        for spec in raw:
+            if (
+                isinstance(spec, dict)
+                and spec.get("url")
+                and (spec.get("kind") or "prometheus") == "prometheus"
+            ):
+                specs.append(spec)
+        return specs
+    single = probe_spec()
+    return [single] if single else []
+
+
+def _probe_entry(spec):
+    key = spec.get("name") or spec.get("url")
+    entry = _PROBE.get(key) or {}
+    return {
+        "name": spec.get("name"),
+        "url": spec.get("url"),
+        "ok": entry.get("ok"),
+        "at": entry.get("at"),
+        "error": entry.get("error"),
+        "values": dict(entry.get("values") or {}),
+        "last_traffic_at": entry.get("last_traffic_at"),
+    }
+
+
 def probe_payload():
-    spec = probe_spec()
-    if spec is None:
+    specs = probe_specs()
+    if not specs:
         return None
     with _LOCK:
-        return {
-            "url": spec.get("url"),
-            "ok": _PROBE.get("ok"),
-            "at": _PROBE.get("at"),
-            "error": _PROBE.get("error"),
-            "values": dict(_PROBE.get("values") or {}),
-            "last_traffic_at": _PROBE.get("last_traffic_at"),
-        }
+        payload = [_probe_entry(spec) for spec in specs]
+    # Single-model machines keep the original dict shape; multi-endpoint ones
+    # report a list, one entry per endpoint.
+    return payload[0] if len(payload) == 1 else payload
 
 
 # --------------------------------------------------------------------------
@@ -1053,8 +1088,7 @@ def main():
     guard = threading.Thread(target=guard_loop, daemon=True)
     guard.start()
 
-    spec = probe_spec()
-    if spec is not None:
+    for spec in probe_specs():
         threading.Thread(target=probe_loop, args=(spec,), daemon=True).start()
 
     log_event("watchdog_listening", port=port)

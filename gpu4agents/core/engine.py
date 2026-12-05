@@ -670,6 +670,18 @@ class Engine:
         probe = (
             self.runtime.activity_probe() if cfg.lifecycle.traffic_counts_as_activity else None
         )
+        # One probe per model endpoint when the machine serves more than one, so
+        # the watchdog counts traffic on every server and only idles when all are
+        # quiet. The singular `probe` above still rides along for a machine read
+        # back by a tool that predates `probes`.
+        probes = None
+        if cfg.lifecycle.traffic_counts_as_activity and self.config.has_services:
+            probes = []
+            for sm in self.config.served_models():
+                rt = self.runtime if sm.is_primary else runtime_registry.get(sm.config)
+                endpoint_probe = rt.activity_probe()
+                if endpoint_probe:
+                    probes.append({**endpoint_probe, "name": sm.name})
         agent_config = build_agent_config(
             provider=self.provider.name,
             instance_id="",  # resolved by /identify or the provider's own env
@@ -683,6 +695,7 @@ class Engine:
             created_at=utc_now(),
             watchdog_spec=spec,
             activity_probe=probe,
+            probes=probes,
             runtime_pid_path=self.runtime.runtime_pid_path(),
             runtime_log_path=self.runtime.runtime_log_path(),
             stop_keeps_disk=self.provider.capabilities.stop

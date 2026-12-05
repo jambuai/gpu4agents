@@ -1194,3 +1194,61 @@ def test_deadline_route_rejects_bad_values(agent_factory):
     for bad in (None, "soon", 0, -5, "inf", "nan"):
         assert agent.client.try_request("POST", "/deadline", {"until": bad}) is None
     assert agent.client.state()["deadline_at"] is None
+
+
+# --- services: one activity probe per endpoint ------------------------------
+
+
+def test_build_agent_config_carries_probes():
+    probe = {
+        "kind": "prometheus", "url": "http://127.0.0.1:8001/metrics",
+        "gauges": [], "counters": [], "name": "transcription",
+    }
+    kwargs = dict(
+        provider="test", instance_id="1", token="t", port=1,
+        interval_s=1.0, startup_grace_s=1.0, policy=policy(), created_at=0.0,
+    )
+    assert "probes" not in build_agent_config(**kwargs)
+    assert build_agent_config(probes=[probe], **kwargs)["probes"] == [probe]
+
+
+def test_probe_specs_prefers_list_else_singular(monkeypatch):
+    monkeypatch.setattr(
+        agent_body, "_CONFIG",
+        {"probes": [{"url": "http://a/metrics", "kind": "prometheus", "name": "model"},
+                    {"url": "http://b/metrics", "kind": "prometheus", "name": "asr"}]},
+    )
+    assert [s["url"] for s in agent_body.probe_specs()] == ["http://a/metrics", "http://b/metrics"]
+    monkeypatch.setattr(agent_body, "_CONFIG", {"activity_probe": {"url": "http://y/metrics", "kind": "prometheus"}})
+    assert [s["url"] for s in agent_body.probe_specs()] == ["http://y/metrics"]
+    monkeypatch.setattr(agent_body, "_CONFIG", {})
+    assert agent_body.probe_specs() == []
+
+
+def test_idle_counts_traffic_on_any_endpoint(agent_factory):
+    """Traffic on the secondary endpoint, with the primary flat, must keep the
+    whole instance alive; only when every endpoint is quiet does idle fire."""
+    primary = FakeMetrics()  # stays flat
+    secondary = FakeMetrics()  # the one taking traffic
+    try:
+        probes = [
+            {**primary.probe(), "name": "model"},
+            {**secondary.probe(), "name": "transcription"},
+        ]
+        agent = agent_factory(policy(idle_timeout_s=3.0), probes=probes)
+        agent.client.mark_ready()
+        for _ in range(16):  # ~8s of traffic to the secondary, past the 3s timeout
+            secondary.ok += 1
+            secondary.tokens += 50
+            time.sleep(0.5)
+        assert not agent.marker.exists(), "traffic on any endpoint must count as activity"
+
+        last = agent.client.state()["last_probe"]
+        assert isinstance(last, list) and {p["name"] for p in last} == {"model", "transcription"}
+
+        # Everything goes quiet: the idle rule takes over.
+        assert agent.wait_for_marker(timeout=20)["action"] == "stop"
+        assert agent.records("lifecycle_guard_triggered")[-1]["reason"] == "idle_timeout"
+    finally:
+        primary.close()
+        secondary.close()
