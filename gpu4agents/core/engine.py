@@ -698,6 +698,13 @@ class Engine:
             probes=probes,
             runtime_pid_path=self.runtime.runtime_pid_path(),
             runtime_log_path=self.runtime.runtime_log_path(),
+            # Each secondary's log, named by endpoint, so `/logs <name>` can serve
+            # it; the primary stays `logs["runtime"]` above.
+            extra_logs={
+                sm.name: self._endpoint_runtime_paths(sm.name)[1]
+                for sm in self.config.served_models()
+                if not sm.is_primary
+            },
             stop_keeps_disk=self.provider.capabilities.stop
             and self.provider.capabilities.persistent_disk,
         )
@@ -1831,6 +1838,8 @@ class Engine:
         timeout_s: Optional[float] = None,
         service: bool = False,
         digest: Optional[str] = None,
+        pid_path: Optional[str] = None,
+        log_path: Optional[str] = None,
     ) -> dict[str, Any]:
         """Upload ``directory`` and start ``command`` on the job runner."""
         job_id = new_job_id()
@@ -1851,6 +1860,11 @@ class Engine:
             "label": label,
             "service": service,
             "digest": digest,
+            # Where this service writes its own pid/log, so concurrent services
+            # never clobber each other's (or the primary's). The job runner's
+            # _service_publish reads these instead of the single global config.
+            "pid_path": pid_path,
+            "log_path": log_path,
         }
         started = jobs.start(job_id, payload)["job"]
         record = JobRecords(self.store.dir).update(
@@ -1900,6 +1914,19 @@ class Engine:
             spec.env["JAMBU_API_KEY"] = self.api_key_for(state)
             wanted.append((name, spec, spec.digest()))
         return wanted
+
+    def _endpoint_runtime_paths(self, name: str) -> tuple[Optional[str], Optional[str]]:
+        """Where a service endpoint writes its own pid and log on the instance.
+
+        The primary endpoint keeps the runtime's standard paths, which the
+        watchdog config's `runtime_pid_path`/`logs["runtime"]` also point at — so
+        liveness and `gpu logs runtime` still judge the primary. A secondary gets
+        its own per-name log and writes no runtime pid, so it never clobbers the
+        primary's (the whole machine's liveness is still the primary's).
+        """
+        if name == "model":
+            return self.runtime.runtime_pid_path(), self.runtime.runtime_log_path()
+        return None, f"/var/log/jambu/service-{name}.log"
 
     @staticmethod
     def _endpoint_of(job: dict) -> str:
@@ -1967,6 +1994,7 @@ class Engine:
         if to_start:
             client.mark_starting()
         for name, spec, digest in to_start:
+            pid_path, log_path = self._endpoint_runtime_paths(name)
             record = self._submit(
                 state,
                 jobs,
@@ -1978,6 +2006,8 @@ class Engine:
                 label=f"{SERVICE_LABEL}:{name}",
                 service=True,
                 digest=digest,
+                pid_path=pid_path,
+                log_path=log_path,
             )
             self.echo(f"+ model server {record['id']} starting ({name})")
             started.append(str(record["id"]))

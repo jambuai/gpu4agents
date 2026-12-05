@@ -114,6 +114,7 @@ def build_agent_config(
     runtime_pid_path: Optional[str] = None,
     runtime_log_path: Optional[str] = None,
     probes: Optional[list] = None,
+    extra_logs: Optional[dict] = None,
     stop_keeps_disk: bool = False,
 ) -> dict:
     """Config the remote agent reads at boot.
@@ -134,6 +135,9 @@ def build_agent_config(
     logs = {"onstart": ONSTART_LOG_PATH, "watchdog": WATCHDOG_LOG_PATH}
     if runtime_log_path:
         logs["runtime"] = runtime_log_path
+    for name, path in (extra_logs or {}).items():
+        if name not in logs and path:  # never shadow the built-in log names
+            logs[name] = path
     config = {
         "provider": provider,
         "instance_id": instance_id,

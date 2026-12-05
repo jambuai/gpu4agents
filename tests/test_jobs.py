@@ -397,3 +397,28 @@ def test_a_failed_bundle_move_is_a_server_error_not_a_conflict(tmp_path, monkeyp
     status, body = jobs_ext.job_upload(_FakeUpload(b"abc", 3), "j2")
     assert status == 500 and "disk full" in body["error"]
     assert not (tmp_path / "j2" / "bundle.tar.gz.part").exists()
+
+
+def test_concurrent_services_write_their_own_pid_and_log(runner, tmp_path):
+    """Two service servers on one machine must not clobber each other's pid/log
+    (nor the primary's): each publishes to the paths carried on its own job."""
+    agent, client = runner()
+    a_pid, a_log = tmp_path / "a.pid", tmp_path / "a.log"
+    b_pid, b_log = tmp_path / "b.pid", tmp_path / "b.log"
+    client.start("svc-a", {"command": "sleep 10", "service": True,
+                           "pid_path": str(a_pid), "log_path": str(a_log)})
+    client.start("svc-b", {"command": "sleep 10", "service": True,
+                           "pid_path": str(b_pid), "log_path": str(b_log)})
+    assert a_pid.read_text().strip().isdigit() and b_pid.read_text().strip().isdigit()
+    assert a_pid.read_text() != b_pid.read_text()           # neither clobbered the other
+    assert a_log.is_symlink() and b_log.is_symlink()
+
+
+def test_a_secondary_without_a_pid_path_writes_no_pid(runner, tmp_path):
+    """A secondary carries a log but no pid_path, so it never writes a runtime
+    pid (machine liveness stays the primary's)."""
+    agent, client = runner()
+    log = tmp_path / "sec.log"
+    client.start("sec", {"command": "sleep 10", "service": True,
+                         "pid_path": None, "log_path": str(log)})
+    assert log.is_symlink()

@@ -1066,14 +1066,17 @@ def _setup_deploy(engine, monkeypatch, running, wanted):
     client = _FakeClient()
     jobs = _FakeJobs(running)
     submitted = []
+    _setup_deploy.paths = {}
     monkeypatch.setattr(engine, "beacon", lambda _s: client)
     monkeypatch.setattr("gpu4agents.core.engine.JobClient", lambda _c: jobs)
     monkeypatch.setattr(engine, "_wanted_services", lambda _s: wanted)
     monkeypatch.setattr(engine, "_wait_job_end", lambda *a, **k: None)
     monkeypatch.setattr(engine.store, "save", lambda _s: None)
 
-    def _fake_submit(state, j, directory, command, *, setup, env, exclude, label, service, digest):
+    def _fake_submit(state, j, directory, command, *, setup, env, exclude, label,
+                     service, digest, pid_path=None, log_path=None):
         submitted.append((label, digest))
+        _setup_deploy.paths[label] = (pid_path, log_path)
         return {"id": f"new-{label}"}
 
     monkeypatch.setattr(engine, "_submit", _fake_submit)
@@ -1193,3 +1196,28 @@ def test_run_unknown_endpoint_errors_without_provisioning(write_config, monkeypa
         eng.run(["echo", "hi"], endpoint_name="nope")
     assert "nope" in str(exc.value) and "transcription" in str(exc.value)
     assert provisioned == []
+
+
+# -- services: per-endpoint pid/log paths (no clobbering the primary) --------
+
+
+def test_endpoint_runtime_paths_primary_vs_secondary(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    # primary keeps the runtime's own paths (so runtime_alive/`gpu logs runtime`
+    # still judge the primary)
+    pid, log = eng._endpoint_runtime_paths("model")
+    assert pid == eng.runtime.runtime_pid_path() and log == eng.runtime.runtime_log_path()
+    # a secondary gets its own log and writes no runtime pid
+    pid2, log2 = eng._endpoint_runtime_paths("transcription")
+    assert pid2 is None and log2 == "/var/log/jambu/service-transcription.log"
+
+
+def test_deploy_passes_distinct_paths_per_endpoint(engine, monkeypatch):
+    wanted = [("model", _spec(), "d1"), ("transcription", _spec(), "d2")]
+    _setup_deploy(engine, monkeypatch, running=[], wanted=wanted)
+    engine._deploy_service(_dummy_state())
+    paths = _setup_deploy.paths
+    # the primary writes the runtime pid; the secondary writes none and its own log
+    assert paths["service:model"] == (engine.runtime.runtime_pid_path(), engine.runtime.runtime_log_path())
+    assert paths["service:transcription"] == (None, "/var/log/jambu/service-transcription.log")
