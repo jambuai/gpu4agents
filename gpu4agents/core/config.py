@@ -110,6 +110,9 @@ class GpuConfig(_Base):
 class ComputeConfig(_Base):
     gpu: GpuConfig = Field(default_factory=GpuConfig)
     disk_gb: int = 80
+    # Host RAM floor in GB, where the provider can filter on it (Vast). 0 = no floor.
+    # A model loaded through the CPU (offload, diffusers) is killed on a small host.
+    min_ram_gb: int = 0
     region: Optional[str] = None
     spot: bool = False
     image: Optional[str] = None

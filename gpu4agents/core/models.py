@@ -108,6 +108,7 @@ class ComputeSpec:
 
     gpu: GpuSpec
     disk_gb: int = 80
+    min_ram_gb: int = 0
     image: str = ""
     ports: list[int] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)

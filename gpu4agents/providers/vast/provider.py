@@ -270,6 +270,7 @@ class VastProvider(GPUProvider):
                 cuda_min=config.compute.gpu.cuda_min,
             ),
             disk_gb=config.compute.disk_gb,
+            min_ram_gb=config.compute.min_ram_gb,
             spot=config.compute.spot,
             region=config.compute.region,
             max_hourly_cost_usd=config.budget.max_hourly_cost_usd,

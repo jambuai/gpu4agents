@@ -8,12 +8,16 @@ and an unreachable watchdog is surfaced as a warning, not a crash.
 
 from __future__ import annotations
 
+import time
 from typing import Any, Optional
 from urllib.parse import quote
 
 import httpx
 
 from .errors import JambuError
+
+READ_ATTEMPTS = 3  # what a caller opts into with `client.read_attempts`; the default is one try
+READ_RETRY_PAUSE_S = 2.0
 
 
 class WatchdogUnavailable(JambuError):
@@ -25,6 +29,7 @@ class WatchdogClient:
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
+        self.read_attempts = 1
 
     @property
     def headers(self) -> dict[str, str]:
@@ -34,16 +39,24 @@ class WatchdogClient:
 
     def _request(self, method: str, path: str, payload: Optional[dict] = None) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
-        try:
-            response = httpx.request(
-                method,
-                url,
-                json=payload,
-                headers=self.headers,
-                timeout=self.timeout,
-            )
-        except httpx.HTTPError as exc:
-            raise WatchdogUnavailable(f"watchdog unreachable at {url}: {exc}") from exc
+        # A read is safe to repeat: a single timeout through a provider's port
+        # proxy right after boot must not fail a whole setup. A write is not
+        # repeated (a second job submit would start a second server).
+        attempts = max(1, self.read_attempts) if method.upper() == "GET" else 1
+        for attempt in range(1, attempts + 1):
+            try:
+                response = httpx.request(
+                    method,
+                    url,
+                    json=payload,
+                    headers=self.headers,
+                    timeout=self.timeout,
+                )
+                break
+            except httpx.HTTPError as exc:
+                if attempt == attempts:
+                    raise WatchdogUnavailable(f"watchdog unreachable at {url}: {exc}") from exc
+                time.sleep(READ_RETRY_PAUSE_S)
         if response.status_code == 401:
             raise WatchdogUnavailable("watchdog rejected the control token")
         if response.status_code >= 400:

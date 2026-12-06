@@ -249,6 +249,8 @@ def build_search_query(
     if excluded:
         # Machines that already failed to boot this setup.
         query["machine_id"] = {"notin": excluded}
+    if spec.min_ram_gb:
+        query["cpu_ram"] = {"gte": float(spec.min_ram_gb) * 1000.0}  # Vast counts MB
     if spec.region:
         query["geolocation"] = {"in": [r.strip() for r in str(spec.region).split(",")]}
     if options.search_filters:

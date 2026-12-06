@@ -23,6 +23,7 @@ from ..runtime.base import ENDPOINT_NAME, HOST_NETWORK_FAILURE_PATTERN, ModelRun
 from ..watchdog.builder import build_agent_config, build_agent_source, build_onstart_script
 from . import events as ev
 from . import policy
+from . import beacon as beacon_mod
 from .beacon import WatchdogClient, WatchdogUnavailable
 from .config import RuntimeConfig
 from .credentials import CredentialResolver
@@ -556,6 +557,7 @@ class Engine:
                 compute_cap_min=self.compute_cap_min(),
             ),
             disk_gb=cfg.compute.disk_gb,
+            min_ram_gb=cfg.compute.min_ram_gb,
             image=self.runtime.image(),
             ports=self._ports(),
             env=env,
@@ -1582,8 +1584,13 @@ class Engine:
                 if client is not None:
                     client.try_request("POST", "/activity")
 
-            def _abort(_state=state) -> Optional[str]:
-                return self._instance_gone(_state)
+            def _abort(_state=state, _name=sm.name) -> Optional[str]:
+                gone = self._instance_gone(_state)
+                if gone:
+                    return gone
+                # The service's own process ended (a kill for memory, an import
+                # error): say so now instead of billing out the whole startup wait.
+                return self._service_exited(_state, _name)
 
             try:
                 wait_for_healthy(
@@ -1607,6 +1614,22 @@ class Engine:
                     + detail
                 ) from exc
             self.echo(f"+ endpoint ready: {sm.name} at {url}")
+
+    def _service_exited(self, state: RuntimeState, name: str) -> Optional[str]:
+        """A secondary's job is no longer running: its reason, from its own log."""
+        client = self.beacon(state)
+        if client is None:
+            return None
+        try:
+            jobs = JobClient(client).list()
+        except (WatchdogUnavailable, JambuError):
+            return None
+        mine = [j for j in jobs if j.get("service") and self._endpoint_of(j) == name]
+        if not mine or any(j.get("state") == "running" for j in mine):
+            return None
+        reason = f"the '{name}' server process exited on the instance"
+        tail = self._endpoint_tail(state, name, STARTUP_FAILURE_LOG_LINES)
+        return reason + (". Last lines of its log:\n" + "\n".join("  " + t for t in tail) if tail else " (its log is empty or unreadable)")
 
     def _runtime_exited(self, state: RuntimeState) -> Optional[str]:
         """The watchdog saw the model server process die: say why, from its log."""
@@ -2005,6 +2028,15 @@ class Engine:
                 "a model server deployed as a service runs through the machine's "
                 "watchdog; set lifecycle.watchdog.enabled: true"
             )
+        # Right after boot the provider's port proxy can drop a request; a deploy
+        # makes several reads, and one timeout must not end the setup.
+        client.read_attempts = beacon_mod.READ_ATTEMPTS
+        try:
+            return self._deploy_service_with(state, client, force)
+        finally:
+            client.read_attempts = 1
+
+    def _deploy_service_with(self, state: RuntimeState, client: WatchdogClient, force: bool) -> list[str]:
         jobs = JobClient(client)
         jobs.ensure_runner()
         wanted = self._wanted_services(state)
