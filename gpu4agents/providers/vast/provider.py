@@ -41,6 +41,7 @@ from ..base import GPUProvider, WatchdogSpec
 from . import mapper
 from .client import VastClient, VastNotFound
 from .config import (
+    API_BASE,
     API_KEY_ENV,
     BILLING_URL,
     KEYS_URL,
@@ -50,7 +51,11 @@ from .config import (
     VastOptions,
 )
 
-# Executed inside the remote watchdog; stdlib only, no package imports.
+# Executed inside the remote watchdog; stdlib only, no package imports. Its
+# VAST_API_BASE fallback below is a literal, not API_BASE itself (an f-string
+# here would need every literal {} in the body escaped — not worth the risk
+# in code that runs unReviewed on the rented box); test_vast_provider.py
+# asserts the two stay equal so a future edit to either is caught.
 WATCHDOG_ACTIONS = '''
 import json as _json
 import os as _os
@@ -465,9 +470,16 @@ class VastProvider(GPUProvider):
 
     def watchdog_spec(self, spec_or_instance: Any = None) -> Optional[WatchdogSpec]:
         key = self.credentials.get(API_KEY_ENV) or ""
+        env = {"VAST_API_KEY": key}
+        # WATCHDOG_ACTIONS falls back to this exact default itself
+        # (`_os.environ.get("VAST_API_BASE", "https://...")`), so sending it
+        # only when it differs costs nothing on the common path and saves
+        # real bytes in a script that rides in a 16 KB provider-capped field.
+        if self.options.api_base != API_BASE:
+            env["VAST_API_BASE"] = self.options.api_base
         return WatchdogSpec(
             actions_source=WATCHDOG_ACTIONS,
-            env={"VAST_API_KEY": key, "VAST_API_BASE": self.options.api_base},
+            env=env,
             context={"provider": self.name},
         )
 

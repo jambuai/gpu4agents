@@ -667,21 +667,27 @@ class Engine:
                 "lifecycle enforcement"
             )
         agent_source = build_agent_source(spec.actions_source if spec else None)
-        probe = (
-            self.runtime.activity_probe() if cfg.lifecycle.traffic_counts_as_activity else None
-        )
         # One probe per model endpoint when the machine serves more than one, so
         # the watchdog counts traffic on every server and only idles when all are
-        # quiet. The singular `probe` above still rides along for a machine read
-        # back by a tool that predates `probes`.
+        # quiet. probe_specs() on the agent side prefers `probes` and only falls
+        # back to the singular `activity_probe` when `probes` is absent — so once
+        # `probes` is populated, `activity_probe` is dead weight the agent never
+        # reads. That weight is not free: the onstart script rides in a
+        # size-capped provider field (Vast: 16 KB), and a second copy of the
+        # primary's own probe spec is the kind of margin a services config can't
+        # spare. Send one or the other, never both.
+        probe = None
         probes = None
-        if cfg.lifecycle.traffic_counts_as_activity and self.config.has_services:
-            probes = []
-            for sm in self.config.served_models():
-                rt = self.runtime if sm.is_primary else runtime_registry.get(sm.config)
-                endpoint_probe = rt.activity_probe()
-                if endpoint_probe:
-                    probes.append({**endpoint_probe, "name": sm.name})
+        if cfg.lifecycle.traffic_counts_as_activity:
+            if self.config.has_services:
+                probes = []
+                for sm in self.config.served_models():
+                    rt = self.runtime if sm.is_primary else runtime_registry.get(sm.config)
+                    endpoint_probe = rt.activity_probe()
+                    if endpoint_probe:
+                        probes.append({**endpoint_probe, "name": sm.name})
+            else:
+                probe = self.runtime.activity_probe()
         agent_config = build_agent_config(
             provider=self.provider.name,
             instance_id="",  # resolved by /identify or the provider's own env

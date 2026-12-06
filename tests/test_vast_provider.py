@@ -172,6 +172,27 @@ def test_watchdog_actions_are_self_contained(provider):
     assert "import jambu" not in spec.actions_source
 
 
+def test_watchdog_spec_omits_default_api_base(provider):
+    """VAST_API_BASE costs real bytes in a script capped at 16 KB (Vast); the
+    actions source falls back to this exact default on its own, so sending it
+    is dead weight on the common path (no custom api_base configured)."""
+    from gpu4agents.providers.vast.provider import WATCHDOG_ACTIONS
+
+    spec = provider.watchdog_spec(None)
+    assert "VAST_API_BASE" not in spec.env
+    # the fallback literal inside the remote script must still agree with
+    # API_BASE, or a client with a non-default api_base and one without would
+    # silently disagree about which endpoint the watchdog's stop/destroy
+    # calls land on.
+    assert f'"VAST_API_BASE", "{API_BASE}")' in WATCHDOG_ACTIONS
+
+
+def test_watchdog_spec_sends_non_default_api_base(provider):
+    provider.options.api_base = "https://example.test/api/v0"
+    spec = provider.watchdog_spec(None)
+    assert spec.env["VAST_API_BASE"] == "https://example.test/api/v0"
+
+
 def test_unsupported_capability_is_explicit(provider):
     provider.capabilities.remote_exec = False
     try:
