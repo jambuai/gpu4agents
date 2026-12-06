@@ -602,3 +602,8 @@ def test_job_list_marks_jobs_of_a_gone_machine_lost(write_config):
     records.update("j-done", state="succeeded", instance_id="gone-1")
     states = {r["id"]: r["state"] for r in engine.job_list()}
     assert states == {"j-old": "lost", "j-done": "succeeded"}
+
+
+def test_releasing_gpu_memory_never_fails_a_request_without_cuda():
+    # housekeeping after a request: with no torch or no card it is a no-op, not an error
+    hf.release_gpu_memory()

@@ -154,6 +154,19 @@ def device():
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def release_gpu_memory():
+    """Give the allocator's cache back after a request. A diffusion pipeline leaves
+    several GB reserved (an SDXL server held 14.6 GB on a 24 GB card after one
+    image); with ``services:`` that starves the other servers on the same card."""
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:  # noqa: BLE001 - housekeeping, never a failed request
+        pass
+
+
 def message_text(content):
     """OpenAI message content (a string or a list of parts) -> its text."""
     if content is None:
@@ -759,7 +772,10 @@ class Handler(BaseHTTPRequestHandler):
             service.total += 1
         try:
             with service.gpu:
-                getattr(self, "_" + service.task)(path, raw)
+                try:
+                    getattr(self, "_" + service.task)(path, raw)
+                finally:
+                    release_gpu_memory()
         except BadRequest as exc:
             with service.counters:
                 service.errors += 1

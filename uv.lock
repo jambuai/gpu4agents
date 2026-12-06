@@ -751,7 +751,7 @@ lua = [
 
 [[package]]
 name = "gpu4agents"
-version = "0.15.2"
+version = "0.16.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
