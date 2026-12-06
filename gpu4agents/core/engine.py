@@ -698,7 +698,11 @@ class Engine:
             # the whole boot: never let the remote guard cut a legitimate one.
             startup_grace_s=cfg.boot_timeout_s + cfg.startup_timeout_s + 300.0,
             policy=self.policy_config(),
-            created_at=utc_now(),
+            # Whole seconds: created_at only ever feeds age/uptime math measured
+            # in whole-second policy fields (idle_timeout_s, max_lifetime_s), so
+            # the sub-second digits are pure noise here — six-decimal noise that
+            # doesn't compress, in a script a provider size-caps (Vast: 16 KB).
+            created_at=round(utc_now()),
             watchdog_spec=spec,
             activity_probe=probe,
             probes=probes,

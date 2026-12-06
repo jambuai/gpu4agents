@@ -1302,3 +1302,14 @@ def test_onstart_sends_activity_probe_without_services(write_config):
     agent_config = _onstart_agent_config(script)
     assert "probes" not in agent_config
     assert agent_config["activity_probe"]["url"]
+
+
+def test_onstart_created_at_has_no_fractional_seconds(write_config):
+    """created_at only ever feeds age/uptime math in whole-second policy fields
+    (idle_timeout_s, max_lifetime_s) - sub-second digits are noise that doesn't
+    compress, in a script a provider (Vast: 16 KB) size-caps."""
+    config = write_config()
+    eng = make_engine(config)
+    script = eng._build_onstart("t" * 43)
+    agent_config = _onstart_agent_config(script)
+    assert agent_config["created_at"] == int(agent_config["created_at"])
