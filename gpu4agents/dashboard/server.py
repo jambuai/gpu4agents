@@ -1,8 +1,9 @@
 """The dashboard's loopback HTTP server.
 
 A stdlib ``ThreadingHTTPServer`` that serves a JSON API (``/api/state``) and a
-self-contained HTML page (``/``). It is read-only unless control is enabled
-(``dashboard.control_enabled``); then it also accepts ``POST /api/control/<action>``
+self-contained HTML page (``/``). Control is on by default
+(``dashboard.control_enabled``, true unless set to false); while on it also
+accepts ``POST /api/control/<action>``
 (each needs ``confirm: true`` in the body and a project the host manages) and
 runs the injected action. It never loads a provider credential itself; it
 assembles its state from an injected provider plus the reachability watch, and

@@ -446,7 +446,7 @@ class DashboardConfig(_Base):
     watch_interval: str = "15s"
     history: str = "20m"
     token_required_off_loopback: bool = True
-    control_enabled: bool = False  # phase 3: expose mutating routes
+    control_enabled: bool = True  # mutating routes on by default; still needs a token off loopback, confirm per action
     options: dict[str, Any] = Field(default_factory=dict)
 
     _v_watch = _duration("watch_interval")
