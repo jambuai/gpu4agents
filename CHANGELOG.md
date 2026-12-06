@@ -4,6 +4,9 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+- **`dashboard.control_enabled` now defaults to `true`** (was `false`): rent/stop/destroy/lock, connecting a provider and switching providers are available from `gpu dashboard` out of the box, not only after an extra `gpu.yaml` edit. The existing safety rails are unchanged and still apply either way — a non-loopback bind still needs a token, and every mutating action still needs `confirm: true` in its own request. Set `dashboard.control_enabled: false` in gpu.yaml to go back to read-only.
+
 ## [0.16.0] - 2026-12-06
 
 ### Added

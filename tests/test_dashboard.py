@@ -30,6 +30,7 @@ def test_config_defaults_dashboard_off():
     rc = RuntimeConfig.model_validate(BASE_CONFIG)
     assert rc.dashboard.enabled is False
     assert rc.dashboard.listen_host_port == ("127.0.0.1", 8137)
+    assert rc.dashboard.control_enabled is True  # on by default once the dashboard itself is enabled
 
 
 def test_dashboard_bad_listen_rejected():
@@ -235,8 +236,22 @@ def test_api_state_shape():
         assert r.status_code == 200
         body = r.json()
         assert {"instances", "projects", "proxies", "probes", "generated_at", "control"} <= set(body)
-        assert body["control"] is False  # read-only by default
+        assert body["control"] is True  # control_enabled defaults to true
         assert "api_key" not in json.dumps(body)
+    finally:
+        server.stop()
+
+
+def test_api_state_shape_read_only_when_control_disabled():
+    from gpu4agents.core.config import DashboardConfig
+    from gpu4agents.dashboard.auth import TokenGate
+
+    cfg = DashboardConfig(listen=f"127.0.0.1:{_free_port()}", control_enabled=False)
+    provider = lambda: {"instances": [], "projects": [], "proxies": []}  # noqa: E731
+    server = _boot(cfg, provider, TokenGate(None))
+    try:
+        r = httpx.get(f"http://{cfg.listen}/api/state", timeout=5)
+        assert r.json()["control"] is False
     finally:
         server.stop()
 

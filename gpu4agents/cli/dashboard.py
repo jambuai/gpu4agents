@@ -1,4 +1,4 @@
-"""`gpu dashboard`: a host-wide status web UI, read-only unless control is enabled.
+"""`gpu dashboard`: a host-wide status web UI, control-enabled by default.
 
     gpu dashboard start       run the dashboard in the foreground (what the service runs)
     gpu dashboard install     install + enable a systemd user service (auto-restart, boot-safe)
@@ -6,14 +6,16 @@
     gpu dashboard status       is it installed / listening
     gpu dashboard logs         journalctl for the service
 
-By default the dashboard reads only local state (the project registry + each
-project's .gpu/state.json) and probes endpoint reachability; it never calls a
-provider API and holds no provider credential. With dashboard.control_enabled it
-also runs the `gpu` CLI: `gpu --json ls` on every state refresh (which calls the
-provider, to mark ghosts) and gpu setup/stop/destroy/lock for control actions,
-so that CLI needs provider credentials. Bound to 127.0.0.1 by default; a
-non-loopback bind requires a token (generated on install) unless
-dashboard.token_required_off_loopback is false.
+The dashboard reads local state (the project registry + each project's
+.gpu/state.json) and probes endpoint reachability. With dashboard.control_enabled
+(true unless you set it to false in gpu.yaml) it also runs the `gpu` CLI:
+`gpu --json ls` on every state refresh (which calls the provider, to mark
+ghosts), gpu setup/stop/destroy/lock for control actions, and gpu login/
+providers switch for the providers panel — so that CLI needs provider
+credentials. Bound to 127.0.0.1 by default; a non-loopback bind requires a
+token (generated on install) unless dashboard.token_required_off_loopback is
+false — every mutating action still needs confirm: true in its own request,
+whether or not a token is set.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ from ..dashboard.server import DashboardServer
 from ..dashboard import service as svc
 from ._common import console, err_console, get_context, print_json
 
-dashboard_app = typer.Typer(help="Control-plane web UI: every GPU, proxy and service this host sees (read-only unless dashboard.control_enabled).")
+dashboard_app = typer.Typer(help="Control-plane web UI: every GPU, proxy and service this host sees (control-enabled by default; set dashboard.control_enabled: false for read-only).")
 
 _LOOPBACK = {"127.0.0.1", "localhost", "::1", ""}
 
