@@ -439,3 +439,172 @@ def test_control_disabled_returns_404():
         assert r.status_code == 404
     finally:
         server.stop()
+
+
+# --- providers: connect a key, compare, switch -----------------------------
+
+def test_ops_providers_status_parses():
+    from gpu4agents.dashboard import ops
+
+    def run(args, cwd=None, timeout=0, input=None):
+        assert args == ["--json", "providers"]
+        return (0, json.dumps({"providers": [{"provider": "vast", "status": "configured"}]}), "")
+
+    rows = ops.providers_status(run=run)
+    assert rows[0]["provider"] == "vast"
+
+
+def test_ops_save_credential_pipes_the_key_via_stdin_not_argv():
+    from gpu4agents.dashboard import ops
+
+    seen = {}
+
+    def run(args, cwd=None, timeout=0, input=None):
+        seen["args"] = args
+        seen["input"] = input
+        assert "s3cret" not in args  # the key never rides in argv (visible via `ps`)
+        return (0, json.dumps({"ok": True, "provider": "runpod"}), "")
+
+    result = ops.save_credential("runpod", "s3cret", run=run)
+    assert seen["args"] == ["--json", "login", "--provider", "runpod", "--stdin"]
+    assert seen["input"] == "s3cret\n"
+    assert result == {"ok": True, "provider": "runpod"}
+
+
+def test_ops_save_credential_raises_without_leaking_the_key():
+    from gpu4agents.dashboard import ops
+
+    def run(args, cwd=None, timeout=0, input=None):
+        return (5, "", "the key gpu rejected was not accepted")
+
+    with pytest.raises(RuntimeError) as exc:
+        ops.save_credential("runpod", "s3cret", run=run)
+    assert "s3cret" not in str(exc.value)
+
+
+def test_ops_switch_provider_builds_the_right_args():
+    from gpu4agents.dashboard import ops
+
+    seen = {}
+
+    def run(args, cwd=None, timeout=0, input=None):
+        seen["args"], seen["cwd"] = args, cwd
+        return (0, json.dumps({"from": "vast", "to": "runpod"}), "")
+
+    ops.switch_provider("/proj", "runpod", profile="work", force=True, run=run)
+    assert seen["args"] == ["--json", "providers", "switch", "runpod", "--profile", "work", "--force"]
+    assert seen["cwd"] == "/proj"
+
+
+def test_providers_route_served():
+    from gpu4agents.core.config import DashboardConfig
+    from gpu4agents.dashboard.auth import TokenGate
+    from gpu4agents.dashboard.probe import ReachabilityWatch
+    from gpu4agents.dashboard.server import DashboardServer
+
+    cfg = DashboardConfig(listen=f"127.0.0.1:{_free_port()}")
+    provider = lambda: {"instances": [], "projects": [], "proxies": []}  # noqa: E731
+    watch = ReachabilityWatch(interval_s=15, history_s=300)
+    server = DashboardServer(cfg, provider, watch, TokenGate(None), log=lambda _m: None,
+                             providers_fn=lambda project: [{"provider": "vast", "for": project}])
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    time.sleep(0.2)
+    try:
+        r = httpx.get(f"http://{cfg.listen}/api/providers?project=p1", timeout=5)
+        assert r.status_code == 200
+        assert r.json()["providers"][0]["for"] == "p1"
+        assert httpx.get(f"http://{cfg.listen}/api/providers", timeout=5).json()["providers"]
+    finally:
+        server.stop()
+
+
+def test_providers_route_404_without_fn():
+    from gpu4agents.core.config import DashboardConfig
+    from gpu4agents.dashboard.auth import TokenGate
+
+    cfg = DashboardConfig(listen=f"127.0.0.1:{_free_port()}")
+    server = _boot(cfg, lambda: {"instances": [], "projects": [], "proxies": []}, TokenGate(None))
+    try:
+        assert httpx.get(f"http://{cfg.listen}/api/providers", timeout=5).status_code == 404
+    finally:
+        server.stop()
+
+
+def _boot_account(cfg, account_actions, gate):
+    from gpu4agents.dashboard.probe import ReachabilityWatch
+    from gpu4agents.dashboard.server import DashboardServer
+
+    watch = ReachabilityWatch(interval_s=15, history_s=300)
+    provider = lambda: {"instances": [], "projects": [], "proxies": []}  # noqa: E731
+    server = DashboardServer(cfg, provider, watch, gate, log=lambda _m: None,
+                             actions={}, project_dirs={}, account_actions=account_actions)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    time.sleep(0.2)
+    return server
+
+
+def test_account_login_requires_token_and_confirm_and_never_echoes_the_key():
+    from gpu4agents.core.config import DashboardConfig
+    from gpu4agents.dashboard.auth import TokenGate
+
+    calls = []
+    actions = {"login": lambda body: calls.append((body.get("provider"), body.get("key")))
+               or {"provider": body.get("provider"), "connected": True}}
+    cfg = DashboardConfig(listen=f"127.0.0.1:{_free_port()}", control_enabled=True)
+    server = _boot_account(cfg, actions, TokenGate("T"))
+    base = f"http://{cfg.listen}"
+    try:
+        # no token -> 401, nothing called
+        r0 = httpx.post(f"{base}/api/account/login",
+                        content=json.dumps({"provider": "runpod", "key": "s3cret", "confirm": True}),
+                        headers={"Content-Type": "application/json"}, timeout=5)
+        assert r0.status_code == 401 and calls == []
+        hdr = {"Authorization": "Bearer T", "Content-Type": "application/json"}
+        # token but no confirm -> 400, nothing called
+        r1 = httpx.post(f"{base}/api/account/login",
+                        content=json.dumps({"provider": "runpod", "key": "s3cret"}), headers=hdr, timeout=5)
+        assert r1.status_code == 400 and calls == []
+        # token + confirm -> 200, action called once, with the key (the action's
+        # job, never the server's) - and never echoed back in the response.
+        r2 = httpx.post(f"{base}/api/account/login",
+                        content=json.dumps({"provider": "runpod", "key": "s3cret", "confirm": True}),
+                        headers=hdr, timeout=5)
+        assert r2.status_code == 200
+        assert calls == [("runpod", "s3cret")]
+        assert "s3cret" not in r2.text
+    finally:
+        server.stop()
+
+
+def test_account_routes_404_when_control_disabled():
+    from gpu4agents.core.config import DashboardConfig
+    from gpu4agents.dashboard.auth import TokenGate
+
+    cfg = DashboardConfig(listen=f"127.0.0.1:{_free_port()}", control_enabled=False)
+    server = _boot_account(cfg, {"login": lambda body: None}, TokenGate("T"))
+    try:
+        r = httpx.post(f"http://{cfg.listen}/api/account/login",
+                       content=json.dumps({"provider": "runpod", "key": "k", "confirm": True}),
+                       headers={"Authorization": "Bearer T", "Content-Type": "application/json"}, timeout=5)
+        assert r.status_code == 404
+    finally:
+        server.stop()
+
+
+def test_switch_provider_control_action_dispatches_with_project():
+    from gpu4agents.core.config import DashboardConfig
+    from gpu4agents.dashboard.auth import TokenGate
+
+    calls = []
+    actions = {"switch-provider": lambda body: calls.append(
+        (body.get("project"), body.get("provider"))) or {"to": body.get("provider")}}
+    cfg = DashboardConfig(listen=f"127.0.0.1:{_free_port()}", control_enabled=True)
+    server = _boot_control(cfg, actions, TokenGate("T"), project_dirs={"p": "/x"})
+    try:
+        r = httpx.post(f"http://{cfg.listen}/api/control/switch-provider",
+                       content=json.dumps({"project": "p", "provider": "runpod", "confirm": True}),
+                       headers={"Authorization": "Bearer T", "Content-Type": "application/json"}, timeout=5)
+        assert r.status_code == 200
+        assert calls == [("p", "runpod")]
+    finally:
+        server.stop()

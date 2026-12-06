@@ -54,6 +54,14 @@
   a{color:var(--accent)}
   #rentbtn{font:13px inherit;cursor:pointer;background:var(--accent);color:#fff;
     border:none;border-radius:6px;padding:5px 12px;font-weight:600}
+  #providersbtn{font:13px inherit;cursor:pointer;background:var(--panel2);color:var(--fg);
+    border:1px solid var(--line);border-radius:6px;padding:5px 12px}
+  .provrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .provrow:last-child{border-bottom:none}
+  .provrow .pname{font-weight:600;min-width:90px}
+  .provrow input[type=password]{flex:1;min-width:120px;background:var(--bg);color:var(--fg);
+    border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:13px inherit}
+  .provmsg{font-size:12px;color:var(--dim);margin-top:2px}
   .unverified{opacity:.55}
   #overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9;
     align-items:center;justify-content:center;padding:16px}
@@ -75,6 +83,7 @@
   <h1>gpu dashboard</h1>
   <span class="pill" id="status"><span class="dot"></span>connecting…</span>
   <button id="rentbtn" style="display:none">+ rent a GPU</button>
+  <button id="providersbtn" style="display:none">⚙ providers</button>
   <span class="pill" style="margin-left:auto" id="clock"></span>
 </header>
 <main>
@@ -207,6 +216,88 @@ function loadOffersFor(project){
     });
 }
 
+// --- providers (connect a key, switch which one gpu.yaml uses) ---
+function showProviders(){
+  if(!CONTROLLABLE.length){ openPanel("providers", "<pre>no projects to switch</pre>"); return; }
+  var sel = '<p>switch target: <select id="prov-target">'+
+    CONTROLLABLE.map(function(p){return '<option>'+esc(p)+'</option>';}).join("")+
+    '</select></p>';
+  openPanel("providers", sel+'<div id="providers-box"><p>loading…</p></div>');
+  loadProvidersFor(CONTROLLABLE[0]);
+}
+
+function loadProvidersFor(project){
+  var box = document.getElementById("providers-box");
+  if(box) box.innerHTML = "<p>loading…</p>";
+  fetch("/api/providers?project="+encodeURIComponent(project)).then(function(r){ return r.json(); })
+    .then(function(d){
+      var box = document.getElementById("providers-box");
+      if(!box) return;
+      if(d.error){ box.innerHTML = "<pre>"+esc(d.error)+"</pre>"; return; }
+      box.innerHTML = (d.providers||[]).map(providerRow).join("");
+    }).catch(function(e){
+      var box = document.getElementById("providers-box");
+      if(box) box.innerHTML = "<pre>"+esc(String(e))+"</pre>";
+    });
+}
+
+function providerRow(p){
+  var badge = p.selected ? '<span class="badge ok">selected</span>'
+    : p.status==="configured" ? '<span class="badge dim">connected</span>'
+    : '<span class="badge warn">not connected</span>';
+  var right;
+  if(p.status!=="configured"){
+    right = '<input type="password" placeholder="API key" data-keyinput="'+esc(p.provider)+'">'+
+      '<button data-connect="'+esc(p.provider)+'">connect</button>';
+  } else if(!p.selected){
+    right = '<button data-switchto="'+esc(p.provider)+'">switch</button>';
+  } else {
+    right = "";
+  }
+  return '<div class="provrow"><span class="pname">'+esc(p.display_name||p.provider)+'</span>'+
+    badge+right+'</div><div class="provmsg" id="provmsg-'+esc(p.provider)+'"></div>';
+}
+
+function setProvMsg(name, text){
+  var el = document.getElementById("provmsg-"+name);
+  if(el) el.textContent = text;
+}
+
+function connectProvider(name, btn){
+  var input = document.querySelector('input[data-keyinput="'+name+'"]');
+  var key = input ? input.value : "";
+  if(input) input.value = ""; // never keep the key in the DOM longer than the request needs it
+  if(!key){ setProvMsg(name, "paste a key first"); return; }
+  btn.disabled = true;
+  setProvMsg(name, "connecting…");
+  fetch("/api/account/login", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({provider:name, key:key, confirm:true})})
+    .then(function(r){ return r.json().then(function(b){return {ok:r.ok,b:b};}); })
+    .then(function(x){
+      setProvMsg(name, x.ok ? "connected" : (x.b.error||"failed"));
+      var t = document.getElementById("prov-target");
+      loadProvidersFor(t ? t.value : CONTROLLABLE[0]);
+    })
+    .catch(function(e){ setProvMsg(name, String(e)); btn.disabled = false; });
+}
+
+function switchToProvider(name){
+  var t = document.getElementById("prov-target");
+  var project = t ? t.value : (CONTROLLABLE[0]||"");
+  if(!project){ alert("no controllable project"); return; }
+  if(!window.confirm('Switch "'+project+'" to '+name+"? Only the config changes - nothing is rented."))
+    return;
+  setProvMsg(name, "switching…");
+  fetch("/api/control/switch-provider", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({project:project, provider:name, confirm:true})})
+    .then(function(r){ return r.json().then(function(b){return {ok:r.ok,b:b};}); })
+    .then(function(x){
+      setProvMsg(name, x.ok ? "switched" : (x.b.error||"failed"));
+      loadProvidersFor(project);
+    })
+    .catch(function(e){ setProvMsg(name, String(e)); });
+}
+
 function rentOffer(offerId){
   var t = document.getElementById("rent-target");
   var project = t ? t.value : (CONTROLLABLE[0]||"");
@@ -256,6 +347,7 @@ function render(d){
   CONTROL = d.control===true;
   CONTROLLABLE = d.controllable||[];
   document.getElementById("rentbtn").style.display = CONTROL ? "inline-block" : "none";
+  document.getElementById("providersbtn").style.display = CONTROL ? "inline-block" : "none";
   document.getElementById("mode").textContent = CONTROL ? "control enabled" : "read-only";
   var probes=d.probes||{};
   var gpus=d.instances||[];
@@ -284,11 +376,17 @@ document.addEventListener("click", function(ev){
   if(a){ doAction(a.getAttribute("data-action"), a.getAttribute("data-project")); return; }
   var rent = t.closest && t.closest("button[data-rent]");
   if(rent){ rentOffer(rent.getAttribute("data-rent")); return; }
+  var connect = t.closest && t.closest("button[data-connect]");
+  if(connect){ connectProvider(connect.getAttribute("data-connect"), connect); return; }
+  var switchto = t.closest && t.closest("button[data-switchto]");
+  if(switchto){ switchToProvider(switchto.getAttribute("data-switchto")); return; }
   if(t.id==="rentbtn") showOffers();
+  if(t.id==="providersbtn") showProviders();
   if(t.id==="closepanel" || t.id==="overlay") closePanel();
 });
 document.addEventListener("change", function(ev){
   if(ev.target.id==="rent-target") loadOffersFor(ev.target.value);
+  if(ev.target.id==="prov-target") loadProvidersFor(ev.target.value);
 });
 tick();
 setInterval(tick, REFRESH_MS);

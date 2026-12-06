@@ -66,14 +66,18 @@ def build_state(provider: Callable[[], dict], watch: ReachabilityWatch, now: flo
 
 
 _CONTROL_PREFIX = "/api/control/"
+_ACCOUNT_PREFIX = "/api/account/"
 
 
 def make_handler(provider, watch, gate: TokenGate, log: Callable[[str], None],
                  control_enabled: bool = False, actions: Optional[dict] = None,
                  project_dirs: Optional[dict] = None,
                  logs_fn: Optional[Callable[[str], str]] = None,
-                 offers_fn: Optional[Callable[..., list]] = None) -> type[BaseHTTPRequestHandler]:
+                 offers_fn: Optional[Callable[..., list]] = None,
+                 providers_fn: Optional[Callable[..., list]] = None,
+                 account_actions: Optional[dict] = None) -> type[BaseHTTPRequestHandler]:
     actions = actions or {}
+    account_actions = account_actions or {}
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -140,15 +144,33 @@ def make_handler(provider, watch, gate: TokenGate, log: Callable[[str], None],
                 except Exception as exc:  # noqa: BLE001
                     data = json.dumps({"error": str(exc)}).encode()
                 return self._send(200, data, "application/json", extra)
+            if path == "/api/providers":
+                if providers_fn is None:
+                    return self._send(404, b'{"error":"providers unavailable"}', "application/json")
+                project = parse_qs(query).get("project", [None])[0]
+                try:
+                    data = json.dumps({"providers": providers_fn(project)}).encode()
+                except Exception as exc:  # noqa: BLE001
+                    data = json.dumps({"error": str(exc)}).encode()
+                return self._send(200, data, "application/json", extra)
             if path == "/":
                 return self._send(200, _PAGE.encode(), "text/html; charset=utf-8", extra)
             self._send(404, b'{"error":"not found"}', "application/json")
+
+        def _read_json_body(self) -> Any:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length else b""
+            return json.loads(raw or b"{}")
 
         def do_POST(self) -> None:
             parts = urlsplit(self.path)
             path, query = parts.path, parts.query
             # Mutating routes exist only when control is enabled; otherwise 404.
-            if not (control_enabled and path.startswith(_CONTROL_PREFIX)):
+            if not control_enabled:
+                return self._send(404, b'{"error":"not found"}', "application/json")
+            if path.startswith(_ACCOUNT_PREFIX):
+                return self._handle_account(path, query)
+            if not path.startswith(_CONTROL_PREFIX):
                 return self._send(404, b'{"error":"not found"}', "application/json")
             if not gate.check(self._headers_dict(), query):
                 return self._unauthorized()
@@ -181,6 +203,30 @@ def make_handler(provider, watch, gate: TokenGate, log: Callable[[str], None],
             payload = json.dumps({"ok": True, "action": action, "project": project, "result": result}).encode()
             self._send(200, payload, "application/json")
 
+        def _handle_account(self, path: str, query: str) -> None:
+            # Account-wide actions (today: connecting a provider): no project,
+            # since ~/.gpu/credentials is one account for the whole host, not
+            # per-project. Gated the same as a control action (token + confirm).
+            if not gate.check(self._headers_dict(), query):
+                return self._unauthorized()
+            action = path[len(_ACCOUNT_PREFIX):]
+            if action not in account_actions:
+                return self._send(404, b'{"error":"unknown action"}', "application/json")
+            try:
+                body = self._read_json_body()
+            except ValueError:
+                return self._send(400, b'{"error":"bad json"}', "application/json")
+            if not (isinstance(body, dict) and body.get("confirm") is True):
+                return self._send(400, b'{"error":"confirm required"}', "application/json")
+            log(f"POST /api/account/{action} -> running")  # never logs the body: it may hold a key
+            try:
+                result = account_actions[action](body)
+            except Exception as exc:  # noqa: BLE001 - surface the action's failure as 500
+                payload = json.dumps({"error": str(exc)}).encode()
+                return self._send(500, payload, "application/json")
+            payload = json.dumps({"ok": True, "action": action, "result": result}).encode()
+            self._send(200, payload, "application/json")
+
     return Handler
 
 
@@ -190,13 +236,16 @@ class DashboardServer:
                  log: Callable[[str], None] = lambda _m: None,
                  actions: Optional[dict] = None, project_dirs: Optional[dict] = None,
                  logs_fn: Optional[Callable[[str], str]] = None,
-                 offers_fn: Optional[Callable[..., list]] = None) -> None:
+                 offers_fn: Optional[Callable[..., list]] = None,
+                 providers_fn: Optional[Callable[..., list]] = None,
+                 account_actions: Optional[dict] = None) -> None:
         host, port = config.listen_host_port
         guard_bind(host, gate.token, required=config.token_required_off_loopback)
         self._log = log
         handler = make_handler(provider, watch, gate, log,
                                control_enabled=config.control_enabled, actions=actions,
-                               project_dirs=project_dirs, logs_fn=logs_fn, offers_fn=offers_fn)
+                               project_dirs=project_dirs, logs_fn=logs_fn, offers_fn=offers_fn,
+                               providers_fn=providers_fn, account_actions=account_actions)
         self._httpd = ThreadingHTTPServer((host, port), handler)
         self._httpd.daemon_threads = True
         self.host, self.port = host, port
