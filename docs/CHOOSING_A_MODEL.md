@@ -191,3 +191,25 @@ You can set a flag that gpu already manages through another field (`--model`,
 is applied after those. `gpu validate` warns about it, because the config field
 meant to control that behavior (e.g. `runtime.tool_calling`) then silently stops
 reflecting what is running.
+
+### Running a model past its native context (YaRN)
+
+vLLM refuses a `context_length` above what the model's config derives
+(`max_position_embeddings`), and it does not derive the extended length from a
+`rope_scaling` override alone. Set both through `hf_overrides`, or the server
+exits at start with "User-specified max_model_len ... is greater than the
+derived max_model_len". For Qwen2.5-7B-Instruct at 90,000 tokens (native 32,768):
+
+```yaml
+runtime:
+  context_length: 90000
+  vllm_args:
+    hf_overrides:
+      max_position_embeddings: 131072
+      rope_scaling: {rope_type: yarn, factor: 4.0, original_max_position_embeddings: 32768}
+```
+
+YaRN scaling in vLLM is static, so it can lower quality on short prompts. Prefer
+a model that is natively long (Llama 3.1, Qwen3 point releases) when one fits.
+Some "-1M" variants need a dual-chunk attention backend and fail to start on the
+default one; this was seen with Qwen2.5-7B-Instruct-1M on an RTX 3090.

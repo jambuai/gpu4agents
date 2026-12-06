@@ -4,8 +4,19 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-06
+
 ### Added
 - **`gpu` serves more than one model on a single rented instance, each a named endpoint, all counted by the idle watchdog.** A `services:` list adds secondary `hf`/`custom` servers next to the primary — the real case is a vLLM chat or code model and a Whisper transcription server sharing one card. The watchdog now reads one activity probe per endpoint and stops the machine only when every endpoint has been idle for `idle_timeout`, so a long transcription is no longer cut short because the chat endpoint was quiet. `gpu status` and `gpu connection` list every endpoint with its URL and routes, and `gpu run --endpoint <name>` points a workload's `OPENAI_BASE_URL` at one of them. A secondary must be `hf` or `custom` (a second vLLM is not supported); a service's name, port and engine are part of the machine's identity, so adding or removing one needs `gpu setup --recreate`, while changing a service's model or code redeploys it in place. A vLLM primary now must set `runtime.gpu_memory_utilization` explicitly when it runs alongside services, to leave VRAM for them.
+- `compute.min_ram_gb` filters Vast offers by host RAM (other providers ignore it). A model loaded through the CPU (diffusers offload) is killed on a small host.
+
+### Fixed
+- **A single timeout on a watchdog read no longer fails a whole setup.** Right after boot a provider's port proxy can drop one request; with `services:` the setup makes several reads (job list, runner check) and one `timed out` ended it, destroying a machine that was seconds from ready. While a deploy runs, a watchdog GET is tried up to three times, two seconds apart (everywhere else it stays one try, so a dead watchdog is still noticed fast); a write (a job submit) is never repeated, so a server cannot start twice.
+- **The `hf` server gives the CUDA cache back after each request.** One SDXL image left 14.6 GB reserved on a 24 GB card, so a video server sharing the card (via `services:`) ran out of memory with 32 MB free. A request now ends with `torch.cuda.empty_cache()`.
+- **A secondary service that dies fails the setup at once.** Waiting for a `services:` endpoint only watched its health URL, so a server killed for memory (host RAM too small) billed out the whole startup timeout (25 minutes) before failing. The wait now sees the service's job end and reports the last lines of its own log.
+
+### Docs
+- Running a model past its native context: vLLM needs both `max_position_embeddings` and `rope_scaling` in `hf_overrides` before it accepts a longer `context_length`. Added to `docs/CHOOSING_A_MODEL.md`, with the Qwen2.5-7B-Instruct-1M start failure seen on an RTX 3090.
 
 ## [0.15.4] - 2026-12-01
 

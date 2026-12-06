@@ -92,6 +92,12 @@ def test_without_a_name_filter_the_search_keeps_its_limit():
     assert mapper.build_search_query(spec, VastOptions(search_limit=24))["limit"] == 24
 
 
+def test_a_host_ram_floor_goes_to_the_search_and_zero_means_none():
+    spec = ComputeSpec(gpu=GpuSpec(min_vram_gb=24, count=1), min_ram_gb=48)
+    assert mapper.build_search_query(spec, VastOptions())["cpu_ram"] == {"gte": 48000.0}
+    assert "cpu_ram" not in mapper.build_search_query(ComputeSpec(gpu=GpuSpec()), VastOptions())
+
+
 def test_spot_requests_a_bid_ask():
     spec = ComputeSpec(gpu=GpuSpec(), spot=True)
     assert mapper.build_search_query(spec, VastOptions())["type"] == "bid"

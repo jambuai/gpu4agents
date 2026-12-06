@@ -1201,6 +1201,36 @@ def test_wait_secondary_failure_shows_its_own_log(write_config, monkeypatch):
     assert "primary fine" not in msg
 
 
+def test_a_service_that_exited_fails_the_wait_at_once_with_its_log(write_config, monkeypatch):
+    # A server killed for memory never answers health; waiting out the whole
+    # startup timeout bills the machine for nothing. The wait must see the job end.
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+
+    class _Beacon:
+        def logs(self, name="runtime", lines=200):
+            return ["Killed python3 server.py"] if name == "transcription" else ["primary fine"]
+
+        def try_request(self, *a, **k):
+            return None
+
+    class _Jobs:
+        def __init__(self, _c):
+            pass
+
+        def list(self):
+            return [{"id": "j1", "service": True, "label": "service:transcription", "state": "failed"}]
+
+    monkeypatch.setattr(eng, "beacon", lambda _s: _Beacon())
+    monkeypatch.setattr("gpu4agents.core.engine.JobClient", _Jobs)
+    monkeypatch.setattr(eng, "_instance_gone", lambda _s: None)
+    # health never answers; only the abort check can end the wait
+    monkeypatch.setattr("gpu4agents.core.health.time.sleep", lambda _s: None)
+    with pytest.raises(RuntimeStartupError) as exc:
+        eng._wait_secondary_endpoints(_state_with({"transcription": ("http://127.0.0.1:9", 9)}))
+    assert "transcription" in str(exc.value) and "Killed" in str(exc.value)
+
+
 def test_read_logs_accepts_a_service_endpoint_name(write_config):
     # `gpu logs --source <service>` must be able to reach a secondary's own log.
     from gpu4agents.core.errors import StateError
