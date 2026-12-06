@@ -817,6 +817,62 @@ def find_config(start: Optional[Path] = None) -> Optional[Path]:
     return None
 
 
+def patch_provider(text: str, name: str, profile: Optional[str] = None) -> str:
+    """Rewrite gpu.yaml's ``provider.name`` (and ``profile``, if given) in place.
+
+    Line-based, not a full YAML dump: a dump would lose every comment and
+    reorder keys the user wrote by hand, for a file this command only ever
+    needs to touch in one small block. Works for ``provider:`` at any
+    indentation (bare config.yml or nested under ``gpu_runtime:``) by
+    tracking that line's own indent and treating anything deeper as inside
+    the block - it does not need to know which shape the file is.
+    """
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    block_indent: Optional[int] = None
+    body_indent = "  "
+    name_written = False
+    profile_written = profile is None
+
+    def close_block_if_open() -> None:
+        nonlocal block_indent, profile_written
+        if block_indent is not None and not profile_written:
+            out.append(f"{body_indent}profile: {profile}\n")
+            profile_written = True
+        block_indent = None
+
+    for line in lines:
+        stripped = line.rstrip("\n")
+        content_indent = len(stripped) - len(stripped.lstrip(" "))
+        is_blank = not stripped.strip()
+        if block_indent is not None and not is_blank and content_indent <= block_indent:
+            close_block_if_open()
+        if block_indent is None and not is_blank and re.match(r"^provider:\s*(#.*)?$", stripped.strip()):
+            block_indent = content_indent
+            out.append(line)
+            continue
+        if block_indent is not None and not is_blank:
+            key_match = re.match(r"^(\s*)(name|profile)\s*:\s*.*$", line.rstrip("\n"))
+            if key_match:
+                body_indent = key_match.group(1)
+                if key_match.group(2) == "name":
+                    out.append(f"{body_indent}name: {name}\n")
+                    name_written = True
+                    continue
+                if key_match.group(2) == "profile" and profile is not None:
+                    out.append(f"{body_indent}profile: {profile}\n")
+                    profile_written = True
+                    continue
+        out.append(line)
+    close_block_if_open()
+    if not name_written:
+        raise ConfigError(
+            "gpu.yaml has no provider.name in block style (provider:\\n  name: ...) "
+            "to switch automatically; edit it by hand"
+        )
+    return "".join(out)
+
+
 def find_catalog(start: Path) -> Optional[Path]:
     """Walk up from ``start`` looking for a model catalog file."""
     current = start.resolve()
