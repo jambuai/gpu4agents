@@ -131,6 +131,20 @@ def _build_actions(context) -> dict:
         "lock": lambda b: ops.lock(_dir_for(b)),
         "rent": lambda b: ops.rent(_dir_for(b), b.get("offer_id")),
         "restart-proxy": restart_proxy,
+        "switch-provider": lambda b: ops.switch_provider(
+            _dir_for(b), b.get("provider"), b.get("profile"), bool(b.get("force"))
+        ),
+    }
+
+
+def _build_account_actions() -> dict:
+    """Account-wide actions: no project, since ~/.gpu/credentials is one
+    account for the whole host. Kept separate from `_build_actions` (which
+    all target a project's own directory) rather than forcing a project onto
+    something that semantically has none.
+    """
+    return {
+        "login": lambda b: ops.save_credential(b.get("provider"), b.get("key") or ""),
     }
 
 
@@ -148,21 +162,25 @@ def start_command(ctx: typer.Context) -> None:
         history_s=parse_duration(cfg.history) or 1200.0,
     )
     watch.start(lambda: [r["endpoint"] for r in provider()["projects"] if r.get("endpoint")])
-    actions = project_dirs = logs_fn = offers_fn = None
+    actions = project_dirs = logs_fn = offers_fn = providers_fn = account_actions = None
     if cfg.control_enabled:
         actions = _build_actions(context)
+        account_actions = _build_account_actions()
         project_dirs = _project_index(context)
         logs_fn = lambda project: ops.logs(_project_index(context).get(project, "."))  # noqa: E731
-        # offers match the selected project's own requirements (run in its dir)
+        # offers/providers match the selected project's own requirements (run in its dir)
         offers_fn = lambda project: ops.offers(  # noqa: E731
             cwd=_project_index(context).get(project) if project else None)
-        context.echo("! dashboard.control_enabled is true: live control (rent/stop/destroy/lock) — each action needs confirm, plus the token if one is configured")
+        providers_fn = lambda project: ops.providers_status(  # noqa: E731
+            cwd=_project_index(context).get(project) if project else None)
+        context.echo("! dashboard.control_enabled is true: live control (rent/stop/destroy/lock, connecting/switching providers) — each action needs confirm, plus the token if one is configured")
     if not cfg.enabled:
         context.echo("! dashboard.enabled is false in gpu.yaml; starting anyway because you asked")
     try:
         server = DashboardServer(cfg, provider, watch, gate, log=context.echo,
                                  actions=actions, project_dirs=project_dirs,
-                                 logs_fn=logs_fn, offers_fn=offers_fn)
+                                 logs_fn=logs_fn, offers_fn=offers_fn,
+                                 providers_fn=providers_fn, account_actions=account_actions)
     except (OSError, ValueError) as exc:
         err_console.print(f"error: {exc}")
         raise typer.Exit(1) from exc
