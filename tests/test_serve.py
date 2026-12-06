@@ -558,6 +558,17 @@ def test_the_installer_serializes_concurrent_installs():
     assert "flock" in text and "jambu-serve-install.lock" in text
 
 
+def test_the_installer_bootstraps_pip_when_the_image_lacks_it():
+    # Seen live: a services config put an hf server on the primary's image
+    # (llama.cpp's server-cuda), which was never built with Python's pip -
+    # "No module named pip" failed the install before it got to a package.
+    # The installer must notice and bootstrap one instead of assuming the
+    # image is pytorch/pytorch just because that's the hf engine's default.
+    text = (HF_SERVER_DIR / "install.sh").read_text()
+    assert "pip --version" in text
+    assert "ensurepip" in text and "get-pip.py" in text
+
+
 def test_job_list_marks_jobs_of_a_gone_machine_lost(write_config):
     # Seen live: a failed first machine's server still listed as running.
     from fakes import FakeProvider
