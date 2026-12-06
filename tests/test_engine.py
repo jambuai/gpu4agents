@@ -1264,3 +1264,41 @@ def test_deploy_passes_distinct_paths_per_endpoint(engine, monkeypatch):
     # the primary writes the runtime pid; the secondary writes none and its own log
     assert paths["service:model"] == (engine.runtime.runtime_pid_path(), engine.runtime.runtime_log_path())
     assert paths["service:transcription"] == (None, "/var/log/jambu/service-transcription.log")
+
+
+# -- services: onstart carries `probes`, never a redundant `activity_probe` --
+#
+# probe_specs() on the agent side (watchdog/agent_body.py) prefers `probes`
+# and only falls back to the singular `activity_probe` when `probes` is
+# absent — so once `probes` is populated, a parallel `activity_probe` is
+# never read. It still costs bytes in a script a provider size-caps (Vast:
+# 16 KB) to transmit (see test_vast_provider.py's analogous VAST_API_BASE
+# fix) — exactly the margin a services config is short on.
+
+
+def _onstart_agent_config(script: str) -> dict:
+    import base64
+    import json
+    import re
+    import zlib
+
+    blob = re.search(r"echo '(\S+)' > /etc/jambu/watchdog.json.b85", script).group(1)
+    return json.loads(zlib.decompress(base64.b85decode(blob)))
+
+
+def test_onstart_sends_probes_not_activity_probe_with_services(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    script = eng._build_onstart("t" * 43)
+    agent_config = _onstart_agent_config(script)
+    assert "activity_probe" not in agent_config
+    assert [p["name"] for p in agent_config["probes"]] == ["model", "transcription"]
+
+
+def test_onstart_sends_activity_probe_without_services(write_config):
+    config = write_config()
+    eng = make_engine(config)
+    script = eng._build_onstart("t" * 43)
+    agent_config = _onstart_agent_config(script)
+    assert "probes" not in agent_config
+    assert agent_config["activity_probe"]["url"]
