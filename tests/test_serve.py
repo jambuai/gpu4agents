@@ -569,6 +569,24 @@ def test_the_installer_bootstraps_pip_when_the_image_lacks_it():
     assert "ensurepip" in text and "get-pip.py" in text
 
 
+def test_the_installer_installs_torch_when_the_image_has_none():
+    # Seen live on the same non-pytorch image: with no torch to pin as a
+    # constraint, the installer must ask pip for one explicitly, or
+    # transformers installs with no backend to run a model on.
+    text = (HF_SERVER_DIR / "install.sh").read_text()
+    assert 'packages="$packages torch"' in text
+
+
+def test_the_installer_breaks_system_packages_only_when_pip_supports_it():
+    # Seen live: Ubuntu's system python3 (same non-pytorch image) refuses pip
+    # install outside a venv (PEP 668) unless told to. The flag must be
+    # feature-detected, not passed unconditionally - an older/conda pip that
+    # doesn't recognize it would otherwise fail every install.
+    text = (HF_SERVER_DIR / "install.sh").read_text()
+    assert "break-system-packages" in text
+    assert "if " in text and 'break_system_packages="--break-system-packages"' in text
+
+
 def test_job_list_marks_jobs_of_a_gone_machine_lost(write_config):
     # Seen live: a failed first machine's server still listed as running.
     from fakes import FakeProvider

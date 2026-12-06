@@ -40,11 +40,26 @@ for name in ("torch", "torchvision", "torchaudio"):
     except metadata.PackageNotFoundError:
         pass
 EOF
+# "on top of the image's PyTorch" assumed one was already there to pin as a
+# constraint; a primary-only image (see the pip-bootstrap comment above) has
+# none, so there's nothing to pin and transformers would otherwise install
+# with no backend to actually run a model on. Ask for a fresh one instead.
+grep -q '^torch==' "$constraints" || packages="$packages torch"
+
+# Debian/Ubuntu 23.10+'s system python3 refuses `pip install` outside a venv
+# (PEP 668) unless told this process owns the whole environment - true here,
+# this container exists only to serve one model. Older pip lacks the flag
+# entirely, so only pass it when install --help actually lists it.
+break_system_packages=""
+if "$PY" -m pip install --help 2>/dev/null | grep -q -- '--break-system-packages'; then
+  break_system_packages="--break-system-packages"
+fi
+
 echo "jambu-serve: installing $packages"
 run_pip() {
-  # shellcheck disable=SC2086 - the package list is meant to split
+  # shellcheck disable=SC2086 - the package list/flag are meant to split
   PIP_ROOT_USER_ACTION=ignore "$PY" -m pip install --quiet --no-cache-dir \
-    --disable-pip-version-check -c "$constraints" $packages
+    --disable-pip-version-check $break_system_packages -c "$constraints" $packages
 }
 # Several model servers on one instance each run this into the SAME environment,
 # concurrently. Two pip installs writing the same site-packages race and leave a
