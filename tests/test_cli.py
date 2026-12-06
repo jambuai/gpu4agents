@@ -731,3 +731,31 @@ def test_init_claude_maps_reasoning_effort_so_it_does_not_400(tmp_path, monkeypa
     pol = load_config(tmp_path / "gpu.yaml").gateway.reasoning_effort
     assert pol.map.get("high") == "xhigh"
     assert pol.on_unsupported == "drop"
+
+
+def test_run_has_endpoint_option():
+    # Assert the option is wired on the command, not that it shows in --help:
+    # the rendered help is width- and rich/click-version-dependent, so a narrow
+    # CI terminal wraps "--endpoint" and a substring check on the text is flaky.
+    import typer
+
+    run_cmd = typer.main.get_command(app).commands["run"]
+    opt_names = [opt for param in run_cmd.params for opt in param.opts]
+    assert "--endpoint" in opt_names
+    assert runner.invoke(app, ["run", "--help"]).exit_code == 0
+
+
+def test_render_endpoints_smoke():
+    from gpu4agents.cli.status import _render_endpoints
+
+    # one endpoint: nothing to list, must not raise
+    _render_endpoints({"endpoints": [{"name": "model", "is_primary": True, "base_url": "http://h/v1", "routes": []}]})
+    # several endpoints: renders without error
+    _render_endpoints(
+        {
+            "endpoints": [
+                {"name": "model", "is_primary": True, "base_url": "http://h:8000/v1", "routes": ["/v1/chat/completions"]},
+                {"name": "transcription", "is_primary": False, "base_url": "http://h:8001/v1", "routes": ["/v1/audio/transcriptions"]},
+            ]
+        }
+    )

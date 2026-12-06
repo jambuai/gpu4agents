@@ -999,3 +999,268 @@ def test_set_deadline_goes_through_the_engine_to_the_watchdog(config, tmp_path):
     eng.beacon = lambda state: Client()
     assert eng.set_deadline(5000.0) == 5001.0
     assert sent == [5000.0]
+
+
+# -- services: deploy and reconcile a set of model servers -------------------
+
+import types  # noqa: E402
+
+_HF_SVC = {
+    "name": "transcription",
+    "model": {"id": "openai/whisper-large-v3", "task": "transcription"},
+    "runtime": {"engine": "hf", "port": 8001},
+}
+
+
+def test_service_runtimes_excludes_vllm_primary(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    assert [name for name, _ in eng._service_runtimes()] == ["transcription"]
+
+
+def test_service_runtimes_includes_hf_primary(write_config):
+    config = write_config(
+        model={"id": "org/chat", "task": "chat"},
+        runtime={"engine": "hf", "port": 8000},
+        services=[_HF_SVC],
+    )
+    eng = make_engine(config)
+    assert sorted(name for name, _ in eng._service_runtimes()) == ["model", "transcription"]
+
+
+def _spec():
+    return types.SimpleNamespace(directory="dir", command="cmd", setup=None, env={}, exclude=[])
+
+
+def _running_job(jid, name, digest):
+    return {"id": jid, "service": True, "state": "running", "label": f"service:{name}", "digest": digest}
+
+
+class _FakeJobs:
+    def __init__(self, running):
+        self._running = running
+        self.cancelled = []
+
+    def ensure_runner(self):
+        pass
+
+    def list(self):
+        return list(self._running)
+
+    def cancel(self, jid):
+        self.cancelled.append(str(jid))
+
+    def info(self, jid):
+        return {"state": "done"}
+
+
+class _FakeClient:
+    def __init__(self):
+        self.started = False
+
+    def mark_starting(self):
+        self.started = True
+
+
+def _setup_deploy(engine, monkeypatch, running, wanted):
+    client = _FakeClient()
+    jobs = _FakeJobs(running)
+    submitted = []
+    _setup_deploy.paths = {}
+    monkeypatch.setattr(engine, "beacon", lambda _s: client)
+    monkeypatch.setattr("gpu4agents.core.engine.JobClient", lambda _c: jobs)
+    monkeypatch.setattr(engine, "_wanted_services", lambda _s: wanted)
+    monkeypatch.setattr(engine, "_wait_job_end", lambda *a, **k: None)
+    monkeypatch.setattr(engine.store, "save", lambda _s: None)
+
+    def _fake_submit(state, j, directory, command, *, setup, env, exclude, label,
+                     service, digest, pid_path=None, log_path=None):
+        submitted.append((label, digest))
+        _setup_deploy.paths[label] = (pid_path, log_path)
+        return {"id": f"new-{label}"}
+
+    monkeypatch.setattr(engine, "_submit", _fake_submit)
+    return client, jobs, submitted
+
+
+def _dummy_state():
+    return types.SimpleNamespace(model_id=None)
+
+
+def test_deploy_services_starts_each_missing(engine, monkeypatch):
+    wanted = [("model", _spec(), "d1"), ("transcription", _spec(), "d2")]
+    client, jobs, submitted = _setup_deploy(engine, monkeypatch, running=[], wanted=wanted)
+    ids = engine._deploy_service(_dummy_state())
+    assert {lbl for lbl, _ in submitted} == {"service:model", "service:transcription"}
+    assert client.started is True
+    assert set(ids) == {"new-service:model", "new-service:transcription"}
+
+
+def test_deploy_services_leaves_matching_running(engine, monkeypatch):
+    running = [_running_job("j1", "model", "d1")]
+    wanted = [("model", _spec(), "d1"), ("transcription", _spec(), "d2")]
+    client, jobs, submitted = _setup_deploy(engine, monkeypatch, running, wanted)
+    ids = engine._deploy_service(_dummy_state())
+    assert jobs.cancelled == []
+    assert {lbl for lbl, _ in submitted} == {"service:transcription"}
+    assert "j1" in ids
+
+
+def test_deploy_services_restarts_on_digest_change(engine, monkeypatch):
+    running = [_running_job("j1", "transcription", "old")]
+    wanted = [("transcription", _spec(), "new")]
+    client, jobs, submitted = _setup_deploy(engine, monkeypatch, running, wanted)
+    engine._deploy_service(_dummy_state())
+    assert jobs.cancelled == ["j1"]
+    assert {lbl for lbl, _ in submitted} == {"service:transcription"}
+
+
+def test_deploy_services_stops_removed(engine, monkeypatch):
+    running = [_running_job("j1", "model", "d1"), _running_job("j2", "oldasr", "dx")]
+    wanted = [("model", _spec(), "d1")]
+    client, jobs, submitted = _setup_deploy(engine, monkeypatch, running, wanted)
+    engine._deploy_service(_dummy_state())
+    assert jobs.cancelled == ["j2"]
+    assert submitted == []
+
+
+# -- services: port aggregation, endpoint map, secondary waits ---------------
+
+from gpu4agents.core.errors import RuntimeStartupError  # noqa: E402
+from gpu4agents.core.models import Endpoint, Instance  # noqa: E402
+from gpu4agents.core.state import RuntimeState  # noqa: E402
+
+
+def _instance_with(endpoints):
+    inst = Instance(id="i1", provider="vast")
+    for name, (url, port) in endpoints.items():
+        inst.endpoints[name] = Endpoint(name=name, url=url, internal_port=port, external_port=port)
+    return inst
+
+
+def _state_with(endpoints):
+    state = RuntimeState(instance_id="i1", endpoint="http://host:8000")
+    state.instance = _instance_with(endpoints)
+    return state
+
+
+def test_ports_include_service_ports(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    assert 8001 in make_engine(config)._ports()
+
+
+def test_endpoint_map_lists_all_endpoints(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    eps = eng.endpoint_map(_state_with({"transcription": ("http://host:8001", 8001)}))
+    assert [e["name"] for e in eps] == ["model", "transcription"]
+    assert eps[0]["is_primary"] and eps[0]["base_url"] == "http://host:8000/v1"
+    assert eps[1]["base_url"] == "http://host:8001/v1" and eps[1]["engine"] == "hf"
+
+
+def test_connection_includes_endpoints(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    conn = eng.connection(_state_with({"transcription": ("http://host:8001", 8001)}))
+    assert [e["name"] for e in conn["endpoints"]] == ["model", "transcription"]
+
+
+def test_wait_secondary_endpoint_missing_port_raises(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    with pytest.raises(RuntimeStartupError) as exc:
+        eng._wait_secondary_endpoints(_state_with({}))
+    assert "transcription" in str(exc.value)
+
+
+def test_wait_secondary_failure_shows_its_own_log(write_config, monkeypatch):
+    # When a secondary never answers health, the error must carry THAT endpoint's
+    # log, not the primary's (which may have come up fine) — otherwise the user
+    # is blind to why the secondary died.
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+
+    def _boom(*a, **k):
+        raise RuntimeStartupError("last probe: ConnectError")
+
+    monkeypatch.setattr("gpu4agents.core.engine.wait_for_healthy", _boom)
+
+    class _Beacon:
+        def logs(self, name="runtime", lines=200):
+            return ["whisper OOM at layer 3"] if name == "transcription" else ["primary fine"]
+
+        def try_request(self, *a, **k):
+            return None
+
+    monkeypatch.setattr(eng, "beacon", lambda _s: _Beacon())
+
+    with pytest.raises(RuntimeStartupError) as exc:
+        eng._wait_secondary_endpoints(_state_with({"transcription": ("http://host:8001", 8001)}))
+    msg = str(exc.value)
+    assert "transcription" in msg and "whisper OOM at layer 3" in msg
+    assert "primary fine" not in msg
+
+
+def test_read_logs_accepts_a_service_endpoint_name(write_config):
+    # `gpu logs --source <service>` must be able to reach a secondary's own log.
+    from gpu4agents.core.errors import StateError
+
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    # an unknown source is rejected and the message names the service endpoint
+    with pytest.raises(ConfigError, match="transcription"):
+        eng.read_logs(source="nope")
+    # the service name passes the whitelist (it then fails only for lack of an
+    # instance, not as an unknown source)
+    with pytest.raises(StateError):
+        eng.read_logs(source="transcription")
+
+
+# -- services: gpu run --endpoint targets a named endpoint -------------------
+
+
+def test_workload_env_targets_named_endpoint(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    state = _state_with({"transcription": ("http://host:8001", 8001)})
+    env = eng.workload_env(state, "w1", "transcription")
+    assert env["OPENAI_BASE_URL"] == "http://host:8001/v1"
+    assert env["JAMBU_MODEL_ID"] == "openai/whisper-large-v3"
+    primary = eng.workload_env(state, "w1")
+    assert primary["OPENAI_BASE_URL"] == "http://host:8000/v1"
+
+
+def test_run_unknown_endpoint_errors_without_provisioning(write_config, monkeypatch):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    provisioned = []
+    monkeypatch.setattr(eng, "ensure_ready", lambda: provisioned.append(True))
+    with pytest.raises(ConfigError) as exc:
+        eng.run(["echo", "hi"], endpoint_name="nope")
+    assert "nope" in str(exc.value) and "transcription" in str(exc.value)
+    assert provisioned == []
+
+
+# -- services: per-endpoint pid/log paths (no clobbering the primary) --------
+
+
+def test_endpoint_runtime_paths_primary_vs_secondary(write_config):
+    config = write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC])
+    eng = make_engine(config)
+    # primary keeps the runtime's own paths (so runtime_alive/`gpu logs runtime`
+    # still judge the primary)
+    pid, log = eng._endpoint_runtime_paths("model")
+    assert pid == eng.runtime.runtime_pid_path() and log == eng.runtime.runtime_log_path()
+    # a secondary gets its own log and writes no runtime pid
+    pid2, log2 = eng._endpoint_runtime_paths("transcription")
+    assert pid2 is None and log2 == "/var/log/jambu/service-transcription.log"
+
+
+def test_deploy_passes_distinct_paths_per_endpoint(engine, monkeypatch):
+    wanted = [("model", _spec(), "d1"), ("transcription", _spec(), "d2")]
+    _setup_deploy(engine, monkeypatch, running=[], wanted=wanted)
+    engine._deploy_service(_dummy_state())
+    paths = _setup_deploy.paths
+    # the primary writes the runtime pid; the secondary writes none and its own log
+    assert paths["service:model"] == (engine.runtime.runtime_pid_path(), engine.runtime.runtime_log_path())
+    assert paths["service:transcription"] == (None, "/var/log/jambu/service-transcription.log")

@@ -370,7 +370,7 @@ def job_start(job_id, body):
         job_write(record)
         _JOB_PROCS[job_id] = proc
     if service:
-        _service_publish(job_id, proc.pid)
+        _service_publish(job_id, proc.pid, body)
         touch("service_start")
     else:
         with _LOCK:
@@ -388,10 +388,18 @@ def job_start(job_id, body):
     return 200, {"ok": True, "job": record}
 
 
-def _service_publish(job_id, pid):
-    """Make the service the runtime: its pid for liveness, its log for /logs."""
-    pid_path = _CONFIG.get("runtime_pid_path")
-    log_path = (_CONFIG.get("logs") or {}).get("runtime")
+def _service_publish(job_id, pid, body=None):
+    """Publish a service's pid (for liveness) and symlink its log (for /logs).
+
+    Each service writes to its OWN paths, carried on the job body, so concurrent
+    services never clobber one another or the primary. A secondary carries a log
+    path but no pid_path (its liveness is not the machine's); the primary carries
+    both, matching the watchdog config's runtime_pid_path/logs["runtime"]. A job
+    from an older engine has neither, so fall back to the single config paths.
+    """
+    body = body or {}
+    pid_path = body.get("pid_path") if "pid_path" in body else _CONFIG.get("runtime_pid_path")
+    log_path = body.get("log_path") if "log_path" in body else (_CONFIG.get("logs") or {}).get("runtime")
     try:
         if pid_path:
             os.makedirs(os.path.dirname(pid_path), exist_ok=True)

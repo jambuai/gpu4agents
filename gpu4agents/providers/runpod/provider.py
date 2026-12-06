@@ -186,6 +186,8 @@ class RunpodProvider(GPUProvider):
         ports: dict[int, str] = {}
         if self.config.runtime.engine != "none":
             ports[self.config.runtime.port] = "model"
+        for port, name in self.config.service_endpoint_ports().items():
+            ports[port] = name
         if self.config.lifecycle.watchdog.enabled:
             ports[self.config.lifecycle.watchdog.port] = "watchdog"
         return ports

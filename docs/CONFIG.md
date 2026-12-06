@@ -187,6 +187,30 @@ agent framework works against the instance gpu provisioned.
 (`vLLM :8000 (model, tools=hermes)`). If no parser is active for a model you
 expect to call tools, set `runtime.tool_call_parser` explicitly.
 
+## `services`
+
+Secondary model servers on the same instance, each a named endpoint, alongside
+the primary `model:`/`runtime:`. See [SERVING.md](../SERVING.md) section 5.
+
+```yaml
+services:
+  - name: transcription
+    model:   { id: openai/whisper-large-v3, task: transcription }
+    runtime: { engine: hf, port: 8001 }
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `name` | *required* | The endpoint name (`gpu run --endpoint <name>`, `gpu status`). A lowercase slug `[a-z][a-z0-9-]*`; not `model` or `watchdog`; unique across services. |
+| `model` | – | A [`model`](#model) block for this server. `hf` needs `model.id`. |
+| `runtime` | – | A [`runtime`](#runtime) block for this server. `engine` must be `hf` or `custom` (not a second `vllm`/`llama`). `port` distinct from the primary and every other service. |
+
+`services` requires `lifecycle.watchdog.enabled: true`. A vLLM primary alongside
+`services` must set `runtime.gpu_memory_utilization` explicitly, to leave VRAM
+for the secondaries. A service's `name`, `port` and `engine` are part of the
+instance fingerprint (changing the set needs `gpu setup --recreate`); its model
+and code redeploy in place.
+
 ## `gateway`
 
 A managed loopback endpoint (`127.0.0.1`) that follows the rented machine, so a

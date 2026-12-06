@@ -75,7 +75,7 @@ Image extras go in the body (`extra_body` in the SDK): `num_inference_steps`, `g
 
 - Requests are activity. The server counts them on `/metrics` and the watchdog reads that, so the machine stays up while clients call it and shuts down by itself after `lifecycle.idle_timeout` (15 min) once they stop. `max_lifetime` and the session budget still apply.
 - Changing the model keeps the machine. Edit `model.id` or `model.task` (or your server's code) and run `gpu setup`: it stops the running server and starts the new one on the same GPU. `gpu redeploy` restarts it with nothing changed. A bigger `min_vram_gb` does need a new machine (`gpu setup --recreate`).
-- A machine serves one model, and the GPU takes one request at a time; the rest queue. For concurrent chat traffic, use vLLM.
+- A machine serves one model by default, and several at once with `services:` (section 5). The GPU takes one request at a time per server; the rest queue. For concurrent chat traffic, use vLLM.
 - `gpu logs` shows the server's log (installs, download, load, tracebacks). A server that dies while loading ends `gpu setup` with its last lines.
 - When the machine is stopped, it keeps its disk, weights included: `gpu setup` restarts it and redeploys in about a minute. On Vast.ai an idle machine is destroyed instead, because a stopped one still bills its disk, so the next `gpu setup` rents a new one and downloads again (`lifecycle.keep_disk: true` stops it instead).
 
@@ -106,7 +106,27 @@ The server must:
 
 The template in `server/server.py` already does 1 to 4; write `load()` and the handlers. It also gets `JAMBU_MODEL_ID` (the config's `model.id`, if any), `HF_HOME` (a cache on the machine's disk) and `HF_TOKEN` when the project has one. The same exclusions as jobs apply to the upload (`.git`, virtualenvs, `.env` files, ...), and the 2 GB limit: download weights in `load()`, do not ship them.
 
-## 5. Rules
+## 5. Several models on one instance (`services`)
+
+One instance can serve more than one model — the common case is a vLLM chat or code model with a Whisper transcription server on the same GPU. The primary stays in `model:`/`runtime:`; each extra server goes in a `services:` list and becomes a named endpoint:
+
+```yaml
+gpu_runtime:
+  model:   { id: Qwen/Qwen2.5-Coder-7B-Instruct }
+  runtime: { engine: vllm, port: 8000, gpu_memory_utilization: 0.70 }   # leave VRAM for the service
+  services:
+    - name: transcription                  # the endpoint name
+      model:   { id: openai/whisper-large-v3, task: transcription }
+      runtime: { engine: hf, port: 8001 }  # its own port
+```
+
+- A secondary must be `engine: hf` or `engine: custom`. A second vLLM is not supported: vLLM is launched at boot, while `hf`/`custom` servers deploy as service jobs that one machine can run several of. The primary may be any engine.
+- Each service listens on its own `runtime.port`, published as a named endpoint. `gpu status` and `gpu connection` list every endpoint with its URL and routes; `gpu run --endpoint transcription python x.py` points the workload's `OPENAI_BASE_URL` at it (default: the primary `model`); `gpu logs --source transcription` shows that server's own log.
+- The watchdog counts activity on every endpoint, so the machine stays up while any one of them is serving and shuts down only when all are idle past `idle_timeout`. A `custom` secondary must expose the `/metrics` contract (section 4, rule 4) for this to hold — a secondary whose `/metrics` is silent is not counted, and could be stopped mid-request.
+- Leave VRAM for the services: a vLLM primary must set `runtime.gpu_memory_utilization` explicitly (it takes 0.90 by default, which leaves nothing for a second model). `gpu` does not size the fit for you; rent a GPU large enough for every model at once.
+- A service's `name`, `port` and `engine` are part of the machine's identity: adding or removing a service, or changing its port, needs `gpu setup --recreate` (the published ports are fixed when the machine is created). Changing only a service's model or code redeploys it in place — `gpu setup` or `gpu redeploy` stops the old server and starts the new one on the same GPU.
+
+## 6. Rules
 
 1. Renting costs money: show `gpu offers` and get the user's yes before `gpu setup`.
 2. Size `--min-vram-gb` from the weights: bf16 needs about 2 GB per billion parameters, plus room for activations (a 12B image model wants 32 GB or more; `gpu init` sizes it from the card when it can).

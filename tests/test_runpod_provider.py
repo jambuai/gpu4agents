@@ -322,3 +322,16 @@ def test_a_key_without_write_scope_is_not_called_capacity(provider):
     respx.post(PODS).mock(return_value=httpx.Response(403, json={"title": "Forbidden", "status": 403, "detail": "missing scope pods:write"}))
     with pytest.raises(AuthenticationError):
         provider.setup(spec())
+
+
+def test_wanted_ports_publish_each_service(write_config, monkeypatch):
+    monkeypatch.setenv("RUNPOD_API_KEY", "rp-test-key")
+    config = write_config(
+        runtime={"gpu_memory_utilization": 0.7},
+        services=[{"name": "transcription",
+                   "model": {"id": "openai/whisper-large-v3", "task": "transcription"},
+                   "runtime": {"engine": "hf", "port": 8001}}],
+    )
+    ports = RunpodProvider(config, CredentialResolver(config.project_dir))._wanted_ports()
+    assert ports[8001] == "transcription"
+    assert ports[8000] == "model" and ports[8777] == "watchdog"

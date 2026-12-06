@@ -639,6 +639,7 @@ class Engine:
 
     def _ports(self) -> list[int]:
         ports = list(self.runtime.ports())
+        ports += list(self.config.service_endpoint_ports())
         if self.config.lifecycle.watchdog.enabled:
             ports.append(self.config.lifecycle.watchdog.port)
         return ports
@@ -669,6 +670,18 @@ class Engine:
         probe = (
             self.runtime.activity_probe() if cfg.lifecycle.traffic_counts_as_activity else None
         )
+        # One probe per model endpoint when the machine serves more than one, so
+        # the watchdog counts traffic on every server and only idles when all are
+        # quiet. The singular `probe` above still rides along for a machine read
+        # back by a tool that predates `probes`.
+        probes = None
+        if cfg.lifecycle.traffic_counts_as_activity and self.config.has_services:
+            probes = []
+            for sm in self.config.served_models():
+                rt = self.runtime if sm.is_primary else runtime_registry.get(sm.config)
+                endpoint_probe = rt.activity_probe()
+                if endpoint_probe:
+                    probes.append({**endpoint_probe, "name": sm.name})
         agent_config = build_agent_config(
             provider=self.provider.name,
             instance_id="",  # resolved by /identify or the provider's own env
@@ -682,8 +695,16 @@ class Engine:
             created_at=utc_now(),
             watchdog_spec=spec,
             activity_probe=probe,
+            probes=probes,
             runtime_pid_path=self.runtime.runtime_pid_path(),
             runtime_log_path=self.runtime.runtime_log_path(),
+            # Each secondary's log, named by endpoint, so `/logs <name>` can serve
+            # it; the primary stays `logs["runtime"]` above.
+            extra_logs={
+                sm.name: self._endpoint_runtime_paths(sm.name)[1]
+                for sm in self.config.served_models()
+                if not sm.is_primary
+            },
             stop_keeps_disk=self.provider.capabilities.stop
             and self.provider.capabilities.persistent_disk,
         )
@@ -1073,24 +1094,51 @@ class Engine:
 
     def _runtime_tail(self, state: RuntimeState, limit: int) -> list[str]:
         """The model server's last log lines from the watchdog, or [] (never raises)."""
+        return self._endpoint_tail(state, "runtime", limit)
+
+    def _endpoint_tail(self, state: RuntimeState, name: str, limit: int) -> list[str]:
+        """The last log lines of one endpoint's server (`runtime` = primary), or
+        [] (never raises). A secondary's log is served by name once published."""
         try:
             client = self.beacon(state)
-            return list(client.logs("runtime", limit)) if client is not None else []
+            return list(client.logs(name, limit)) if client is not None else []
         except Exception:  # noqa: BLE001 - best effort, for progress and post-mortems
             return []
 
+    def _failure_sections(self, state: RuntimeState, limit: int) -> list[tuple[str, list[str]]]:
+        """Every served endpoint's log tail, primary first, empty ones dropped.
+        With services this is more than the primary, so a failed secondary's own
+        log is saved, not just the primary's (which may have come up fine)."""
+        sections: list[tuple[str, list[str]]] = []
+        primary = self._endpoint_tail(state, "runtime", limit)
+        if primary:
+            sections.append(("model (primary)", primary))
+        for sm in self.config.served_models():
+            if sm.is_primary:
+                continue
+            tail = self._endpoint_tail(state, sm.name, limit)
+            if tail:
+                sections.append((f"{sm.name} (service)", tail))
+        return sections
+
     def _keep_failure_log(self, state: RuntimeState) -> None:
-        """Save the server log before the machine (and the log) is destroyed."""
-        tail = self._runtime_tail(state, 300)
-        if not tail:
+        """Save every server's log before the machine (and the logs) is destroyed."""
+        sections = self._failure_sections(state, 300)
+        if not sections:
             return
         path = Path(self.store.logs_dir) / f"setup-failure-{state.instance_id}.log"
+        body = "\n\n".join(
+            f"===== {label} =====\n" + "\n".join(lines) for label, lines in sections
+        )
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("\n".join(tail) + "\n")
+            path.write_text(body + "\n")
         except OSError:
             path = None
-        self.echo("! the model server's last lines:")
+        # Echo the last section: with services the failing secondary is appended
+        # after the primary, so this shows the log that actually matters.
+        label, tail = sections[-1]
+        self.echo(f"! the model server's last lines [{label}]:")
         for line in tail[-15:]:
             self.echo(f"    {line[:200]}")
         if path is not None:
@@ -1162,13 +1210,16 @@ class Engine:
             self._connect_watchdog(state)
             self._start_fetch(state)
 
-            if self.runtime.service:
+            if self.runtime.service or self.config.has_services:
                 self._deploy_service(state)
             if self.config.runtime.engine != "none":
                 self._wait_runtime(state)
             else:
-                # Nothing to wait for: end the watchdog's startup grace now, or
-                # an unused bare machine would bill until the grace expires.
+                # No primary server to wait for; still wait any secondary
+                # services, then end the watchdog's startup grace (an unused
+                # bare machine would otherwise bill until the grace expires).
+                if self.config.has_services:
+                    self._wait_secondary_endpoints(state)
                 client = self.beacon(state)
                 if client is not None:
                     client.mark_ready()
@@ -1481,6 +1532,7 @@ class Engine:
             on_attempt=_progress,
             should_abort=_abort,
         )
+        self._wait_secondary_endpoints(state)
         client = self.beacon(state)
         if client is not None:
             client.mark_ready()
@@ -1490,6 +1542,61 @@ class Engine:
             startup_seconds=round(time.time() - started, 1),
         )
         self.echo(f"+ runtime ready: {endpoint}")
+
+    def _wait_secondary_endpoints(self, state: RuntimeState) -> None:
+        """Wait for every secondary model endpoint to pass health.
+
+        A secondary that never comes up ends the wait with its own name in the
+        error, just as the primary does — so a bad service fails the setup, it
+        is not silently left dark.
+        """
+        instance = state.instance
+        if instance is None:
+            return
+        for sm in self.config.served_models():
+            if sm.is_primary:
+                continue
+            rt = runtime_registry.get(sm.config)
+            url = instance.endpoint_url(sm.name)
+            if not url:
+                raise RuntimeStartupError(
+                    f"the port for endpoint '{sm.name}' was never published by the provider; "
+                    "cannot reach it (an instance created before this service was added needs "
+                    "`gpu setup --recreate`)"
+                )
+            health = rt.health_url(url)
+            self.echo(f"> waiting for {sm.name}: {rt.describe()} at {url}")
+
+            def _progress(attempt: int, remaining: float, detail: str, _state=state) -> None:
+                client = self.beacon(_state)
+                if client is not None:
+                    client.try_request("POST", "/activity")
+
+            def _abort(_state=state) -> Optional[str]:
+                return self._instance_gone(_state)
+
+            try:
+                wait_for_healthy(
+                    health,
+                    timeout=self.config.startup_timeout_s,
+                    interval=self.config.health_interval_s,
+                    on_attempt=_progress,
+                    should_abort=_abort,
+                )
+            except RuntimeStartupError as exc:
+                # Surface THIS endpoint's own log, not the primary's: a secondary
+                # that never answers leaves the user blind otherwise.
+                tail = self._endpoint_tail(state, sm.name, STARTUP_FAILURE_LOG_LINES)
+                detail = (
+                    "\nLast lines of its log:\n" + "\n".join("  " + line for line in tail)
+                    if tail
+                    else " (its log is empty or unreadable on the instance)"
+                )
+                raise RuntimeStartupError(
+                    f"endpoint '{sm.name}' ({rt.describe()}) did not become healthy: {exc}."
+                    + detail
+                ) from exc
+            self.echo(f"+ endpoint ready: {sm.name} at {url}")
 
     def _runtime_exited(self, state: RuntimeState) -> Optional[str]:
         """The watchdog saw the model server process die: say why, from its log."""
@@ -1536,8 +1643,38 @@ class Engine:
             "engine": self.config.runtime.engine,
             "task": self._task(),
             "routes": self.runtime.routes(),
+            "endpoints": self.endpoint_map(state),
             "hourly_cost_usd": state.hourly_cost_usd,
         }
+
+    def endpoint_map(self, state: RuntimeState) -> list[dict[str, Any]]:
+        """Every model endpoint on the instance: name, URL, base_url, routes.
+
+        The primary is first. A secondary's URL comes from the persisted
+        instance's published ports, so it is available offline too.
+        """
+        out: list[dict[str, Any]] = []
+        for sm in self.config.served_models():
+            if sm.is_primary:
+                rt = self.runtime
+                url = state.endpoint
+                model = self.served_model()
+            else:
+                rt = runtime_registry.get(sm.config)
+                url = state.instance.endpoint_url(sm.name) if state.instance else None
+                model = sm.config.model.served_name or sm.config.model.id
+            out.append(
+                {
+                    "name": sm.name,
+                    "is_primary": sm.is_primary,
+                    "endpoint": url,
+                    "base_url": f"{url.rstrip('/')}/v1" if url else None,
+                    "model": model,
+                    "engine": sm.config.runtime.engine,
+                    "routes": rt.routes(),
+                }
+            )
+        return out
 
     def _task(self) -> Optional[str]:
         engine = self.config.runtime.engine
@@ -1547,13 +1684,25 @@ class Engine:
             return self.config.model.task
         return None
 
-    def workload_env(self, state: RuntimeState, workload_id: str) -> dict[str, str]:
-        endpoint = state.endpoint or ""
+    def _endpoint(self, state: RuntimeState, name: str) -> dict[str, Any]:
+        """The endpoint entry for ``name``, or a ConfigError listing valid ones."""
+        endpoints = self.endpoint_map(state)
+        for ep in endpoints:
+            if ep["name"] == name:
+                return ep
+        valid = ", ".join(ep["name"] for ep in endpoints)
+        raise ConfigError(f"no endpoint named '{name}' (available: {valid})")
+
+    def workload_env(
+        self, state: RuntimeState, workload_id: str, endpoint_name: str = "model"
+    ) -> dict[str, str]:
+        ep = self._endpoint(state, endpoint_name)
+        endpoint = ep["endpoint"] or ""
         env: dict[str, str] = {
             "JAMBU_PROVIDER": self.provider.name,
             "JAMBU_INSTANCE_ID": state.instance_id or "",
             "JAMBU_WORKLOAD_ID": workload_id,
-            "JAMBU_MODEL_ID": self.served_model(),
+            "JAMBU_MODEL_ID": ep["model"],
         }
         if endpoint:
             env["JAMBU_GPU_ENDPOINT"] = endpoint
@@ -1565,9 +1714,17 @@ class Engine:
         env.update({k: str(v) for k, v in self.config.workload.env.items()})
         return env
 
-    def run(self, command: Sequence[str], label: str = "") -> int:
+    def run(self, command: Sequence[str], label: str = "", endpoint_name: str = "model") -> int:
         if not command:
             raise ConfigError("nothing to run: pass a command, e.g. `gpu run python x.py`")
+
+        # Validate the endpoint name against the config before provisioning, so a
+        # typo never rents a GPU only to fail once it is up.
+        valid = {sm.name for sm in self.config.served_models()}
+        if endpoint_name not in valid:
+            raise ConfigError(
+                f"no endpoint named '{endpoint_name}' (available: {', '.join(sorted(valid))})"
+            )
 
         state = self.ensure_ready()
         manager = ExecutionManager(
@@ -1582,7 +1739,7 @@ class Engine:
             command=list(command),
             label=record.label,
             cwd=self.config.workload.workdir or str(self.config.project_dir),
-            env=self.workload_env(state, record.id),
+            env=self.workload_env(state, record.id, endpoint_name),
             mode=self.config.workload.mode,
         )
 
@@ -1722,6 +1879,8 @@ class Engine:
         timeout_s: Optional[float] = None,
         service: bool = False,
         digest: Optional[str] = None,
+        pid_path: Optional[str] = None,
+        log_path: Optional[str] = None,
     ) -> dict[str, Any]:
         """Upload ``directory`` and start ``command`` on the job runner."""
         job_id = new_job_id()
@@ -1742,6 +1901,11 @@ class Engine:
             "label": label,
             "service": service,
             "digest": digest,
+            # Where this service writes its own pid/log, so concurrent services
+            # never clobber each other's (or the primary's). The job runner's
+            # _service_publish reads these instead of the single global config.
+            "pid_path": pid_path,
+            "log_path": log_path,
         }
         started = jobs.start(job_id, payload)["job"]
         record = JobRecords(self.store.dir).update(
@@ -1773,46 +1937,125 @@ class Engine:
     # model servers deployed as service jobs (runtime/service.py)
     # ------------------------------------------------------------------
 
-    def _deploy_service(self, state: RuntimeState, force: bool = False) -> str:
-        """Start the configured model server unless that exact one already runs."""
+    def _service_runtimes(self) -> list[tuple[str, ModelRuntime]]:
+        """Every model endpoint deployed as a service job: the primary when its
+        engine is a service engine, plus each secondary (always hf/custom)."""
+        out: list[tuple[str, ModelRuntime]] = []
+        for served in self.config.served_models():
+            rt = runtime_registry.get(served.config)
+            if rt.service:
+                out.append((served.name, rt))
+        return out
+
+    def _wanted_services(self, state: RuntimeState) -> list[tuple[str, Any, str]]:
+        """(endpoint name, service spec, content digest) for every service to run."""
+        wanted: list[tuple[str, Any, str]] = []
+        for name, rt in self._service_runtimes():
+            spec = rt.service_spec()  # type: ignore[attr-defined]
+            spec.env["JAMBU_API_KEY"] = self.api_key_for(state)
+            wanted.append((name, spec, spec.digest()))
+        return wanted
+
+    def _endpoint_runtime_paths(self, name: str) -> tuple[Optional[str], Optional[str]]:
+        """Where a service endpoint writes its own pid and log on the instance.
+
+        The primary endpoint keeps the runtime's standard paths, which the
+        watchdog config's `runtime_pid_path`/`logs["runtime"]` also point at — so
+        liveness and `gpu logs runtime` still judge the primary. A secondary gets
+        its own per-name log and writes no runtime pid, so it never clobbers the
+        primary's (the whole machine's liveness is still the primary's).
+        """
+        if name == "model":
+            return self.runtime.runtime_pid_path(), self.runtime.runtime_log_path()
+        return None, f"/var/log/jambu/service-{name}.log"
+
+    @staticmethod
+    def _endpoint_of(job: dict) -> str:
+        """The endpoint name a running service job serves, read from its label.
+
+        A service job is labelled ``service:<endpoint>``; a legacy job labelled
+        plain ``service`` (from before named endpoints) is the ``model`` endpoint.
+        """
+        label = job.get("label") or ""
+        prefix = SERVICE_LABEL + ":"
+        if label.startswith(prefix):
+            return label[len(prefix):]
+        return "model"
+
+    def _deploy_service(self, state: RuntimeState, force: bool = False) -> list[str]:
+        """Reconcile the running service model servers with the configured set.
+
+        Leaves a service running when its endpoint name and digest both match;
+        (re)starts one that is missing or whose code/model changed; stops one no
+        longer configured. Returns the job ids now serving.
+        """
         client = self.beacon(state)
         if client is None or not self.config.lifecycle.watchdog.enabled:
             raise ConfigError(
-                f"runtime.engine: {self.config.runtime.engine} runs its model server through "
-                "the machine's watchdog; set lifecycle.watchdog.enabled: true"
+                "a model server deployed as a service runs through the machine's "
+                "watchdog; set lifecycle.watchdog.enabled: true"
             )
         jobs = JobClient(client)
         jobs.ensure_runner()
-        spec = self.runtime.service_spec()  # type: ignore[attr-defined]
-        spec.env["JAMBU_API_KEY"] = self.api_key_for(state)
-        digest = spec.digest()
+        wanted = self._wanted_services(state)
+        wanted_names = {name for name, _, _ in wanted}
         running = [j for j in jobs.list() if j.get("service") and j.get("state") == "running"]
-        if not force:
-            for job in running:
-                if job.get("digest") == digest:
-                    self.echo(f"= model server {job['id']} already running")
-                    return str(job["id"])
-        for job in running:
-            self.echo(f"~ stopping model server {job['id']} (the model or its code changed)")
-            jobs.cancel(job["id"])
-            self._wait_job_end(jobs, str(job["id"]))
-        client.mark_starting()
-        record = self._submit(
-            state,
-            jobs,
-            spec.directory,
-            spec.command,
-            setup=spec.setup,
-            env=spec.env,
-            exclude=spec.exclude,
-            label=SERVICE_LABEL,
-            service=True,
-            digest=digest,
-        )
+        by_name: dict[str, list[dict]] = {}
+        for j in running:
+            by_name.setdefault(self._endpoint_of(j), []).append(j)
+
+        keep: list[str] = []
+        to_start: list[tuple[str, Any, str]] = []
+        to_cancel: list[dict] = []
+        for name, spec, digest in wanted:
+            existing = by_name.get(name, [])
+            match = None if force else next((j for j in existing if j.get("digest") == digest), None)
+            if match is not None:
+                keep.append(str(match["id"]))
+                self.echo(f"= model server {match['id']} ({name}) already running")
+                to_cancel += [j for j in existing if str(j["id"]) != str(match["id"])]
+            else:
+                to_start.append((name, spec, digest))
+                to_cancel += existing
+        for j in running:  # services no longer configured
+            if self._endpoint_of(j) not in wanted_names:
+                to_cancel.append(j)
+
+        seen: set[str] = set()
+        for j in to_cancel:
+            jid = str(j["id"])
+            if jid in seen:
+                continue
+            seen.add(jid)
+            self.echo(f"~ stopping model server {jid} ({self._endpoint_of(j)})")
+            jobs.cancel(j["id"])
+            self._wait_job_end(jobs, jid)
+
+        started = list(keep)
+        if to_start:
+            client.mark_starting()
+        for name, spec, digest in to_start:
+            pid_path, log_path = self._endpoint_runtime_paths(name)
+            record = self._submit(
+                state,
+                jobs,
+                spec.directory,
+                spec.command,
+                setup=spec.setup,
+                env=spec.env,
+                exclude=spec.exclude,
+                label=f"{SERVICE_LABEL}:{name}",
+                service=True,
+                digest=digest,
+                pid_path=pid_path,
+                log_path=log_path,
+            )
+            self.echo(f"+ model server {record['id']} starting ({name})")
+            started.append(str(record["id"]))
+
         state.model_id = self.config.model.id
         self.store.save(state)
-        self.echo(f"+ model server {record['id']} starting ({self.runtime.describe()})")
-        return str(record["id"])
+        return started
 
     def _wait_job_end(self, jobs: JobClient, job_id: str, timeout: float = 60.0) -> None:
         deadline = time.time() + timeout
@@ -1824,10 +2067,10 @@ class Engine:
 
     def redeploy(self) -> RuntimeState:
         """Restart the model server on the running machine, same settings or not."""
-        if not self.runtime.service:
+        if not (self.runtime.service or self.config.has_services):
             raise ConfigError(
-                "only runtime.engine: hf or custom redeploys in place; vLLM's command is "
-                "fixed at rent time (`gpu setup --recreate`)"
+                "only hf/custom runtimes and secondary services redeploy in place; a vLLM "
+                "or llama primary's command is fixed at rent time (`gpu setup --recreate`)"
             )
         with self.store.process_lock():
             state = self._reconcile(self.store.load())
@@ -2199,6 +2442,7 @@ class Engine:
             "model": state.model_id or self.config.model.id,
             "endpoint": state.endpoint,
             "base_url": f"{state.endpoint.rstrip('/')}/v1" if state.endpoint else None,
+            "endpoints": self.endpoint_map(state),
             "created_at": state.created_at,
             "age_seconds": snap.age_seconds() if state.created_at else None,
             "idle_seconds": snap.idle_seconds(cfg),
@@ -2577,10 +2821,12 @@ class Engine:
     ) -> tuple[str, list[str]]:
         """(source used, lines). ``source`` None means the runtime log when the
         watchdog can serve it, else the provider's container log."""
-        if source is not None and source not in LOG_SOURCES:
-            raise ConfigError(
-                f"unknown log source '{source}' (choose from {', '.join(LOG_SOURCES)})"
-            )
+        services = [s.name for s in self.config.services]
+        if source is not None and source not in LOG_SOURCES and source not in services:
+            choices = ", ".join(LOG_SOURCES)
+            if services:
+                choices += ", or a service endpoint: " + ", ".join(services)
+            raise ConfigError(f"unknown log source '{source}' (choose from {choices})")
         state, _ = self._observe()
         if not state.instance:
             raise StateError("no instance to read logs from")

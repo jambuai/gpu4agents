@@ -550,6 +550,14 @@ def test_the_installer_upgrades_brotli_for_the_hubs_downloads():
     assert "brotli>=1.2" in (HF_SERVER_DIR / "install.sh").read_text()
 
 
+def test_the_installer_serializes_concurrent_installs():
+    # Seen live: a second hf server on one instance raced the first's pip install
+    # into the shared env and crashed before binding its port. The install must
+    # take a lock so several servers' installs take turns.
+    text = (HF_SERVER_DIR / "install.sh").read_text()
+    assert "flock" in text and "jambu-serve-install.lock" in text
+
+
 def test_job_list_marks_jobs_of_a_gone_machine_lost(write_config):
     # Seen live: a failed first machine's server still listed as running.
     from fakes import FakeProvider
