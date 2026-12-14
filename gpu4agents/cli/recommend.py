@@ -24,11 +24,16 @@ _GGUF_BYTES_PER_PARAM: dict[str, float] = {
     "q8_0": 1.06, "q6_k": 0.82, "q5_k": 0.69, "q5_0": 0.69, "q5_1": 0.75,
     "q4_k": 0.60, "q4_0": 0.56, "q4_1": 0.63, "iq4": 0.56,
     "q3_k": 0.46, "iq3": 0.43, "q2_k": 0.34, "iq2": 0.31, "iq1": 0.21,
-    "f16": 2.0, "bf16": 2.0, "f32": 4.0,
 }
 
 
-def quant_bytes_per_param(quant: str) -> Optional[float]:
+_ENGINES = ("llama", "vllm")
+
+
+def gguf_bytes_per_param(quant: Optional[str]) -> Optional[float]:
+    """Bytes/param for a GGUF quant only (Q4_K_M, IQ4_XS, ...); None otherwise."""
+    if not quant:
+        return None
     key = quant.lower().replace("-", "_")
     if key in _GGUF_BYTES_PER_PARAM:
         return _GGUF_BYTES_PER_PARAM[key]
@@ -36,11 +41,49 @@ def quant_bytes_per_param(quant: str) -> Optional[float]:
     for prefix in sorted(_GGUF_BYTES_PER_PARAM, key=len, reverse=True):
         if key.startswith(prefix):
             return _GGUF_BYTES_PER_PARAM[prefix]
-    return _BYTES_PER_DTYPE.get(key)
+    return None
+
+
+def quant_bytes_per_param(quant: Optional[str]) -> Optional[float]:
+    """GGUF quant table first, then dtype quants (awq, gptq, fp8, int4, ...)."""
+    if not quant:
+        return None
+    gguf = gguf_bytes_per_param(quant)
+    if gguf is not None:
+        return gguf
+    return _BYTES_PER_DTYPE.get(quant.lower().replace("-", "_"))
 
 
 def _is_gguf_quant(quant: Optional[str]) -> bool:
-    return bool(quant) and quant_bytes_per_param(quant) is not None
+    return gguf_bytes_per_param(quant) is not None
+
+
+def size_vram(
+    inspection, context: int, agents: int, quant: Optional[str],
+    params_billions: Optional[float] = None,
+) -> tuple[int, float]:
+    """(vram_needed_gb, weight_gb). Raises ConfigError when it cannot be sized."""
+    total = int(params_billions * 1e9) if params_billions else inspection.total_params
+    if not total:
+        gguf = ((getattr(inspection, "hf_api", None) or {}).get("gguf") or {}).get("total")
+        total = int(gguf) if gguf else None
+    bpp = quant_bytes_per_param(quant)
+    if bpp is None:
+        bpp = inspection.bytes_per_param
+    override = None
+    if total and bpp and (quant_bytes_per_param(quant) is not None or params_billions
+                          or not inspection.weight_gb):
+        override = total * bpp / 1e9
+    needed = inspection.agentic_min_vram_gb(context, agents, weight_gb_override=override)
+    weight_gb = override or inspection.weight_gb
+    if needed is None or not weight_gb:
+        raise ConfigError(
+            f"cannot size '{inspection.repo_id}': the repo has no parameter count "
+            "(GGUF repos usually have no safetensors metadata) or attention "
+            "dimensions. Pass --params-billions <N> (e.g. 7.6), or set "
+            "compute.gpu.min_vram_gb by hand."
+        )
+    return needed, weight_gb
 
 
 def _offer_row(o: dict[str, Any]) -> dict[str, Any]:
@@ -60,26 +103,13 @@ def build_recommendation(
     offers: list[dict[str, Any]],
     budget: Optional[float],
     engine: Optional[str] = None,
+    params_billions: Optional[float] = None,
 ) -> dict[str, Any]:
     """Size the VRAM and choose the cheapest fitting offer within ``budget``."""
-    gguf = _is_gguf_quant(quant)
-    engine = engine or ("llama" if gguf else "vllm")
-
-    weight_override = None
-    weight_gb = inspection.weight_gb
-    if gguf:
-        bpp = quant_bytes_per_param(quant)
-        if inspection.total_params:
-            weight_override = inspection.total_params * bpp / 1e9
-            weight_gb = weight_override
-
-    needed = inspection.agentic_min_vram_gb(context, agents, weight_gb_override=weight_override)
-    if needed is None:
-        raise ConfigError(
-            f"cannot size '{model}': the repo lacks parameter count or attention "
-            "dimensions (layers, kv heads, head dim). Try a safetensors repo, or "
-            "set compute.gpu.min_vram_gb by hand."
-        )
+    if engine is not None and engine not in _ENGINES:
+        raise ConfigError(f"--engine must be one of: {', '.join(_ENGINES)}")
+    engine = engine or ("llama" if _is_gguf_quant(quant) else "vllm")
+    needed, weight_gb = size_vram(inspection, context, agents, quant, params_billions)
     kv_gb = kv_cache_gb(
         inspection.n_hidden_layers, inspection.n_kv_heads, inspection.head_dim,
         context, agents,
@@ -92,7 +122,7 @@ def build_recommendation(
     out: dict[str, Any] = {
         "model": model, "engine": engine, "quant": quant,
         "context": context, "agents": agents,
-        "weights_gb": round(weight_gb, 2) if weight_gb else None,
+        "weights_gb": round(weight_gb, 2),
         "kv_cache_gb": round(kv_gb, 2),
         "vram_needed_gb": needed,
         "fits": best is not None,
@@ -169,6 +199,10 @@ def recommend_command(
     budget_opt: Optional[float] = typer.Option(
         None, "--budget", help="Max US$/hour (default: budget.max_hourly_cost_usd in gpu.yaml)."
     ),
+    params_billions: Optional[float] = typer.Option(
+        None, "--params-billions",
+        help="Parameter count in billions, for repos without safetensors metadata (GGUF).",
+    ),
     json_flag: bool = typer.Option(False, "--json", help="Machine-readable output on stdout."),
     hf_token_env: str = typer.Option("HF_TOKEN", "--hf-token-env", help="Env var with a HF token."),
 ) -> None:
@@ -180,16 +214,9 @@ def recommend_command(
             raise ConfigError("--context and --agents must be >= 1")
         token = CredentialResolver(Path.cwd()).get(hf_token_env)
         insp = inspect_model(model, token=token)
-        gguf = _is_gguf_quant(quant)
-        override = (
-            insp.total_params * quant_bytes_per_param(quant) / 1e9
-            if gguf and insp.total_params else None
-        )
-        needed = insp.agentic_min_vram_gb(context_length, agents, weight_gb_override=override)
-        if needed is None:
-            raise ConfigError(
-                f"cannot size '{model}': missing parameter count or attention dimensions"
-            )
+        if engine_opt is not None and engine_opt not in _ENGINES:
+            raise ConfigError(f"--engine must be one of: {', '.join(_ENGINES)}")
+        needed, _ = size_vram(insp, context_length, agents, quant, params_billions)
         eng = context.engine()
         cfg = eng.config
         budget = budget_opt if budget_opt is not None else cfg.budget.max_hourly_cost_usd
@@ -201,7 +228,7 @@ def recommend_command(
         result = build_recommendation(
             insp, model=model, context=context_length, agents=agents, quant=quant,
             offers=rows, budget=float(budget) if budget is not None else None,
-            engine=engine_opt,
+            engine=engine_opt, params_billions=params_billions,
         )
     except JambuError as exc:
         handle(exc)
