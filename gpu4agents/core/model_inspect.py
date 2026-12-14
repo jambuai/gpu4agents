@@ -33,6 +33,7 @@ from typing import Any, Optional
 
 import httpx
 
+from .agentic_sizing import agentic_vram_gb
 from .errors import JambuError
 from .tool_parsers import guess_tool_call_parser
 
@@ -96,6 +97,29 @@ class ModelInspection:
 
     notes: list[str] = field(default_factory=list)
 
+    # Attention dimensions parsed from hf_config (None when absent); they feed
+    # the KV-cache-aware sizing in agentic_min_vram_gb.
+    n_hidden_layers: Optional[int] = None
+    n_kv_heads: Optional[int] = None
+    head_dim: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        cfg = self.hf_config or {}
+        # Multimodal configs nest the language model under text_config.
+        if "num_hidden_layers" not in cfg and isinstance(cfg.get("text_config"), dict):
+            cfg = cfg["text_config"]
+        heads = cfg.get("num_attention_heads")
+        if self.n_hidden_layers is None:
+            self.n_hidden_layers = cfg.get("num_hidden_layers")
+        if self.n_kv_heads is None:
+            self.n_kv_heads = cfg.get("num_key_value_heads") or heads
+        if self.head_dim is None:
+            hd = cfg.get("head_dim")
+            hidden = cfg.get("hidden_size")
+            if not hd and hidden and heads:
+                hd = hidden // heads
+            self.head_dim = hd or None
+
     # -- derived sizing -------------------------------------------------
 
     @property
@@ -117,6 +141,25 @@ class ModelInspection:
             return None
         return math.ceil(weight_gb * 1.3 + 2.0)
 
+    def agentic_min_vram_gb(
+        self,
+        context_length: int,
+        max_seqs: int,
+        weight_gb_override: Optional[float] = None,
+    ) -> Optional[int]:
+        """Weights + KV cache for the given context and concurrency.
+
+        None when the config lacks the dimensions or the weight size is
+        unknown. Unlike suggested_min_vram_gb, this scales with context.
+        """
+        weight_gb = weight_gb_override or self.weight_gb
+        if not (weight_gb and self.n_hidden_layers and self.n_kv_heads and self.head_dim):
+            return None
+        return math.ceil(agentic_vram_gb(
+            weight_gb, self.n_hidden_layers, self.n_kv_heads, self.head_dim,
+            context_length, max_seqs,
+        ))
+
     @property
     def suggested_context_length(self) -> int:
         cap = 32768
@@ -134,6 +177,9 @@ class ModelInspection:
             "bytes_per_param": self.bytes_per_param,
             "weight_gb": self.weight_gb,
             "suggested_min_vram_gb": self.suggested_min_vram_gb,
+            "n_hidden_layers": self.n_hidden_layers,
+            "n_kv_heads": self.n_kv_heads,
+            "head_dim": self.head_dim,
             "architectures": self.architectures,
             "model_type": self.model_type,
             "max_position_embeddings": self.max_position_embeddings,

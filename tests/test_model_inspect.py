@@ -13,6 +13,8 @@ from gpu4agents.core.errors import JambuError
 from gpu4agents.core.model_inspect import (
     HF_API_BASE,
     HF_HUB_BASE,
+    ModelInspection,
+    _bytes_per_param_for,
     inspect_model,
 )
 
@@ -217,3 +219,42 @@ def test_a_hybrid_model_too_big_for_a6000_does_not_suggest_it():
     snippet = result.to_yaml_snippet()
     assert "name_filter: A6000" not in snippet
     assert "count: 2" in snippet  # suggested as a commented-out option
+
+
+def _inspection_with_config(config, total_params=None, dtype=None):
+    return ModelInspection(
+        repo_id="x/y", revision="main", hf_config=config,
+        total_params=total_params, param_dtype=dtype,
+        bytes_per_param=_bytes_per_param_for(dtype, None),
+    )
+
+
+def test_dims_parsed_from_config_with_gqa():
+    insp = _inspection_with_config({
+        "num_hidden_layers": 28, "num_attention_heads": 28,
+        "num_key_value_heads": 4, "hidden_size": 3584,
+    })
+    assert insp.n_hidden_layers == 28
+    assert insp.n_kv_heads == 4
+    assert insp.head_dim == 128  # hidden_size / num_attention_heads
+
+
+def test_kv_heads_fall_back_to_attention_heads_when_absent():
+    insp = _inspection_with_config({
+        "num_hidden_layers": 32, "num_attention_heads": 32, "hidden_size": 4096,
+    })
+    assert insp.n_kv_heads == 32  # MHA fallback, no num_key_value_heads
+
+
+def test_agentic_min_vram_exceeds_flat_floor_for_long_context():
+    insp = _inspection_with_config(
+        {"num_hidden_layers": 28, "num_attention_heads": 28,
+         "num_key_value_heads": 4, "hidden_size": 3584},
+        total_params=7_600_000_000, dtype="bf16")
+    assert insp.agentic_min_vram_gb(131072, 8) > (insp.suggested_min_vram_gb or 0)
+
+
+def test_agentic_min_vram_none_when_dims_missing():
+    insp = _inspection_with_config({}, total_params=7_600_000_000, dtype="bf16")
+    assert insp.agentic_min_vram_gb(8192, 1) is None
+    assert "n_kv_heads" in insp.to_dict()
