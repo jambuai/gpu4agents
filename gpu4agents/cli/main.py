@@ -14,6 +14,7 @@ from . import account
 from . import claude as claude_cli
 from . import agent as agent_cli
 from . import inspect as inspect_cli
+from . import recommend as recommend_cli
 from . import _common, dashboard, gateway, job, lifecycle, providers, run, setup, status, validate
 from . import queue as queue_cli
 from ._common import Context, err_console, get_context, print_json
@@ -72,6 +73,7 @@ def main_callback(
 app.command("init")(setup.init_command)
 app.command("inspect-model")(inspect_cli.inspect_model_command)
 app.command("profiles")(inspect_cli.profiles_command)
+app.command("recommend")(recommend_cli.recommend_command)
 app.add_typer(providers.providers_app, name="providers")
 app.command("validate")(validate.validate_command)
 app.command("offers")(setup.offers_command)
