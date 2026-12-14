@@ -392,5 +392,15 @@ def test_vllm_max_num_seqs_flag(write_config):
     assert args[args.index("--max-num-seqs") + 1] == "8"
 
 
-def test_vllm_max_num_seqs_absent_emits_no_flag(config):
+def test_vllm_max_num_seqs_absent_emits_no_flag(write_config):
+    config = write_config(runtime={"engine": "vllm"})
     assert "--max-num-seqs" not in VllmRuntime(config).server_args()
+
+
+def test_vllm_extra_args_override_max_num_seqs(write_config):
+    config = write_config(
+        runtime={"engine": "vllm", "max_num_seqs": 8, "extra_args": ["--max-num-seqs", "16"]}
+    )
+    args = VllmRuntime(config).server_args()
+    last = len(args) - 1 - args[::-1].index("--max-num-seqs")
+    assert args[last + 1] == "16"

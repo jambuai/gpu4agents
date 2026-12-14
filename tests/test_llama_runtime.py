@@ -163,3 +163,9 @@ def test_llama_parallel_flag():
 
 def test_llama_max_num_seqs_absent_emits_no_flag():
     assert "--parallel" not in _runtime().server_args()
+
+
+def test_llama_extra_args_override_parallel():
+    args = _runtime(max_num_seqs=8, extra_args=["--parallel", "16"]).server_args()
+    last = len(args) - 1 - args[::-1].index("--parallel")
+    assert args[last + 1] == "16"
