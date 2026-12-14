@@ -13,7 +13,9 @@ from typing import Any, Optional
 import typer
 from rich.text import Text
 
-from ..core.agentic_sizing import kv_cache_gb
+import inspect as _pyinspect
+
+from ..core.agentic_sizing import agentic_vram_gb, kv_cache_gb
 from ..core.credentials import CredentialResolver
 from ..core.errors import ConfigError, JambuError
 from ..core.model_inspect import _BYTES_PER_DTYPE, inspect_model
@@ -58,6 +60,12 @@ def _is_gguf_quant(quant: Optional[str]) -> bool:
     return gguf_bytes_per_param(quant) is not None
 
 
+_SIZING_DEFAULTS = {
+    k: v.default for k, v in _pyinspect.signature(agentic_vram_gb).parameters.items()
+    if k in ("util", "overhead_gb")
+}
+
+
 def size_vram(
     inspection, context: int, agents: int, quant: Optional[str],
     params_billions: Optional[float] = None,
@@ -75,8 +83,13 @@ def size_vram(
                           or not inspection.weight_gb):
         override = total * bpp / 1e9
     needed = inspection.agentic_min_vram_gb(context, agents, weight_gb_override=override)
-    weight_gb = override or inspection.weight_gb
+    weight_gb = override if override is not None else inspection.weight_gb
     if needed is None or not weight_gb:
+        if total and bpp is None:
+            raise ConfigError(
+                f"cannot size '{inspection.repo_id}': the weight dtype is unknown. Also "
+                "pass --quant (e.g. Q4_K_M) so the weight size can be computed."
+            )
         raise ConfigError(
             f"cannot size '{inspection.repo_id}': the repo has no parameter count "
             "(GGUF repos usually have no safetensors metadata) or attention "
@@ -129,6 +142,7 @@ def build_recommendation(
         "offer": _offer_row(best) if best else None,
         "reason": "",
         "suggestions": [],
+        "nearest_offer": None,
     }
     if best:
         return out
@@ -136,6 +150,7 @@ def build_recommendation(
     cap = f"US${budget:g}/h" if budget is not None else "o teto"
     if fitting:  # exists, but over budget
         cheapest = min(fitting, key=lambda o: o["hourly_cost_usd"])
+        out["nearest_offer"] = _offer_row(cheapest)
         out["reason"] = (
             f"nenhuma oferta <= {cap} atende {needed} GB; a mais barata que atende "
             f"custa US${cheapest['hourly_cost_usd']:g}/h"
@@ -156,7 +171,9 @@ def _suggestions(inspection, weight_gb, context, agents, offers, budget, fitting
     out: list[str] = []
     if pool and weight_gb:
         biggest = max(o["vram_gb"] for o in pool)
-        room_gb = biggest * 0.90 - 2.0 - weight_gb
+        room_gb = (
+            biggest * _SIZING_DEFAULTS["util"] - _SIZING_DEFAULTS["overhead_gb"] - weight_gb
+        )
         per_token_gb = kv_cache_gb(
             inspection.n_hidden_layers, inspection.n_kv_heads, inspection.head_dim, 1, 1
         )
@@ -222,9 +239,16 @@ def recommend_command(
         budget = budget_opt if budget_opt is not None else cfg.budget.max_hourly_cost_usd
         # Search by the agentic need, without the config's own VRAM floor or cost
         # cap, so a "no fit" can name the card that would fit if the cap rose.
-        cfg.compute.gpu.min_vram_gb = int(needed)
         cfg.budget.max_hourly_cost_usd = None
-        rows = eng.offers(limit=200)
+        # Providers filter by vram_gb >= min_vram_gb, so a floor at `needed` hides
+        # every card when none fits and the suggestions would have nothing to size
+        # against. Fetch once without a floor (for suggestions), then with the
+        # floor last, so the cached quote (`setup --offer`) holds the fitting cards.
+        cfg.compute.gpu.min_vram_gb = 1
+        wide = eng.offers(limit=1000)
+        cfg.compute.gpu.min_vram_gb = int(needed)
+        narrow = eng.offers(limit=200)
+        rows = list({str(o["id"]): o for o in [*wide, *narrow]}.values())
         result = build_recommendation(
             insp, model=model, context=context_length, agents=agents, quant=quant,
             offers=rows, budget=float(budget) if budget is not None else None,

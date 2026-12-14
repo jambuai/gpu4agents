@@ -4,7 +4,7 @@ from gpu4agents.cli.recommend import build_recommendation
 
 
 KEYS = {"model", "engine", "quant", "context", "agents", "weights_gb", "kv_cache_gb",
-        "vram_needed_gb", "fits", "offer", "reason", "suggestions"}
+        "vram_needed_gb", "fits", "offer", "reason", "suggestions", "nearest_offer"}
 OFFER_KEYS = {"id", "gpu", "vram_gb", "hourly_cost_usd", "region"}
 
 
@@ -41,7 +41,7 @@ def test_recommend_no_fit_lists_suggestions():
     out = run_recommend(model="org/m", context=1048576, agents=8,
                         offers=[fake_offer(vram=80, price=1.2)],
                         min_vram_needed=300, budget=1.5)
-    assert out["fits"] is False and out["offer"] is None
+    assert out["fits"] is False and out["offer"] is None and out["nearest_offer"] is None
     assert any("contexto" in s for s in out["suggestions"])
     assert any("teto" in s for s in out["suggestions"])
     assert "300" in out["reason"]
@@ -62,6 +62,8 @@ def test_budget_excludes_pricey_fit_and_suggests_raising_cap():
                         offers=[fake_offer(80, 1.2)], min_vram_needed=50, budget=1.0)
     assert out["fits"] is False
     assert any("teto" in s and "1.2" in s for s in out["suggestions"])
+    assert out["nearest_offer"]["id"] == "o80"
+    assert out["nearest_offer"]["hourly_cost_usd"] == 1.2
 
 
 def test_gguf_quant_infers_llama_and_uses_quant_weight():
@@ -131,7 +133,13 @@ def _invoke(monkeypatch, tmp_path, args, insp, offers):
         compute=SimpleNamespace(gpu=SimpleNamespace(min_vram_gb=24)),
         budget=SimpleNamespace(max_hourly_cost_usd=2.0),
     )
-    eng = SimpleNamespace(config=cfg, offers=lambda limit=10: offers)
+    def provider_offers(limit=10):  # the real providers' floor filter, cheapest first
+        floor = cfg.compute.gpu.min_vram_gb
+        rows = sorted((o for o in offers if o["vram_gb"] >= floor),
+                      key=lambda o: o["hourly_cost_usd"])
+        return rows[:limit]
+
+    eng = SimpleNamespace(config=cfg, offers=provider_offers)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(recommend, "inspect_model", lambda *a, **k: insp)
     monkeypatch.setattr(_common.Context, "engine", lambda self: eng)
@@ -147,6 +155,7 @@ def test_command_json_contract(monkeypatch, tmp_path):
     out = json.loads(r.stdout)
     assert set(out) == KEYS and set(out["offer"]) == OFFER_KEYS
     assert out["fits"] is True and isinstance(out["suggestions"], list)
+    assert out["nearest_offer"] is None
     assert isinstance(out["weights_gb"], float) and isinstance(out["vram_needed_gb"], int)
     assert out["engine"] == "vllm" and out["quant"] is None
 
@@ -176,3 +185,33 @@ def test_command_gguf_with_params_billions(monkeypatch, tmp_path):
                 real_dims_inspection(None), [fake_offer(80, 1.0)])
     assert r.exit_code == 0, r.output
     assert json.loads(r.stdout)["engine"] == "llama"
+
+
+def test_command_no_fit_by_vram_gives_numbered_suggestion(monkeypatch, tmp_path):
+    import json
+    # Through the real floor filter: no card reaches the needed VRAM, yet the
+    # suggestions must still be sized against the biggest card.
+    r = _invoke(monkeypatch, tmp_path, ["--model", "org/m", "--agents", "64"],
+                real_dims_inspection(8_000_000_000, bpp=2.0),
+                [fake_offer(24, 0.3), fake_offer(48, 0.8)])
+    out = json.loads(r.stdout)
+    assert out["fits"] is False and out["nearest_offer"] is None
+    assert any(s.startswith("reduzir contexto para ate ") and "48" in s
+               for s in out["suggestions"]), out["suggestions"]
+    assert not out["suggestions"][0].startswith("subir")
+
+
+def test_command_over_budget_exposes_nearest_offer(monkeypatch, tmp_path):
+    import json
+    r = _invoke(monkeypatch, tmp_path, ["--model", "org/m", "--budget", "0.5"],
+                real_dims_inspection(8_000_000_000, bpp=2.0), [fake_offer(80, 1.2)])
+    out = json.loads(r.stdout)
+    assert out["fits"] is False and out["nearest_offer"]["id"] == "o80"
+
+
+def test_params_without_quant_error_asks_for_quant():
+    import pytest
+    from gpu4agents.core.errors import ConfigError
+    with pytest.raises(ConfigError, match="--quant"):
+        build_recommendation(real_dims_inspection(None), model="org/m-GGUF", context=8192,
+                             agents=1, quant=None, offers=[], budget=None, params_billions=8.0)
