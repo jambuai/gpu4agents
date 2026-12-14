@@ -108,6 +108,8 @@ class LlamaRuntime(ModelRuntime):
             args += ["--ctx-size", str(cfg.runtime.context_length)]
         if cfg.runtime.api_key:
             args += ["--api-key", cfg.runtime.api_key]
+        if cfg.runtime.max_num_seqs is not None:
+            args += ["--parallel", str(cfg.runtime.max_num_seqs)]
         # Escape hatch: structured flags first, then raw argv (last wins).
         args += flatten_vllm_args(cfg.runtime.llama_args)
         args += list(cfg.runtime.extra_args)

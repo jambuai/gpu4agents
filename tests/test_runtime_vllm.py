@@ -384,3 +384,13 @@ def test_a_server_that_fails_for_another_reason_is_not_restarted(config, tmp_pat
     code, starts, _ = _run_launcher(config, tmp_path, crashes=99, message="ValueError: bad model config")
     assert code == 1
     assert starts == 1
+
+
+def test_vllm_max_num_seqs_flag(write_config):
+    config = write_config(runtime={"engine": "vllm", "max_num_seqs": 8})
+    args = VllmRuntime(config).server_args()
+    assert args[args.index("--max-num-seqs") + 1] == "8"
+
+
+def test_vllm_max_num_seqs_absent_emits_no_flag(config):
+    assert "--max-num-seqs" not in VllmRuntime(config).server_args()

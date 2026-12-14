@@ -158,6 +158,7 @@ class RuntimeConfigSection(_Base):
     dtype: str = "auto"
     gpu_memory_utilization: float = 0.90
     tensor_parallel_size: Optional[int] = None
+    max_num_seqs: Optional[int] = None
     api_key: Optional[str] = None
 
     # Escape hatch for any vLLM CLI flag this schema doesn't model explicitly

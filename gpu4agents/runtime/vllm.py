@@ -228,6 +228,8 @@ class VllmRuntime(ModelRuntime):
             # Lets /v1/responses execute MCP tools server-side instead of the
             # calling agent framework doing it client-side.
             args += ["--tool-server", cfg.runtime.tool_server]
+        if cfg.runtime.max_num_seqs is not None:
+            args += ["--max-num-seqs", str(cfg.runtime.max_num_seqs)]
 
         # Escape hatch for vLLM flags this schema doesn't model explicitly -
         # structured form first, then the raw form, each able to override

@@ -154,3 +154,12 @@ def test_llama_env_sets_llama_cache_dir():
     # llama.cpp's -hf downloader caches under LLAMA_CACHE, not HF_HOME.
     env = _runtime(quant="Q5_K_XL").env()
     assert env.get("LLAMA_CACHE", "").startswith("/workspace")
+
+
+def test_llama_parallel_flag():
+    args = _runtime(max_num_seqs=8).server_args()
+    assert args[args.index("--parallel") + 1] == "8"
+
+
+def test_llama_max_num_seqs_absent_emits_no_flag():
+    assert "--parallel" not in _runtime().server_args()
