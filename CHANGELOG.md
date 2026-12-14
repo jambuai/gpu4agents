@@ -4,6 +4,13 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-14
+
+### Added
+- **`gpu recommend` sizes a card for how an agent runs the model — context length times concurrent agents — not for the weights alone.** The VRAM a served model needs is weights plus KV cache plus headroom, and the KV cache grows with the context window and with the number of agents sharing one server, so a 7B model at 32k context across 4 agents needs well past its ~15 GB of weights. The command reads the model's config from Hugging Face, computes the floor, and returns the cheapest offer that clears it — or, when nothing fits under the budget, the reason, the nearest larger card, and what to drop. `--json` returns `weights_gb`, `kv_cache_gb`, `vram_needed_gb`, `fits`, `offer`, `reason`, `suggestions` and `nearest_offer`. A model whose weight dtype the card does not declare is sized once you pass `--quant`.
+- **`runtime.max_num_seqs` is a first-class setting**, passed as vLLM's `--max-num-seqs` and llama.cpp's `--parallel`, so how many requests a server runs at once is part of the config, not an engine default. `gpu recommend` reads it as the agent count when sizing the KV cache.
+- **`gpu --json providers ls`** lists each provider with `name`, `required_credentials` and `connected`, so a host app can pass the right credential environment variables to the `gpu` subprocess without hardcoding vendor names. It is the same output as `gpu providers`.
+
 ## [0.16.0] - 2026-12-06
 
 ### Added

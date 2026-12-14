@@ -93,6 +93,19 @@ def test_providers_json_exposes_capabilities(tmp_path, monkeypatch):
     assert vast["required_credentials"] == ["VAST_API_KEY"]
 
 
+def test_providers_ls_names_each_and_marks_connected(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("VAST_API_KEY", raising=False)
+    result = runner.invoke(app, ["--json", "providers", "ls"])
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    by_name = {row["name"]: row for row in payload["providers"]}
+    assert {"vast", "runpod", "lambda"} <= set(by_name)
+    vast = by_name["vast"]
+    assert vast["connected"] is False
+    assert vast["required_credentials"] == ["VAST_API_KEY"]
+
+
 def test_validate_fails_without_credentials(config, monkeypatch):
     monkeypatch.delenv("VAST_API_KEY", raising=False)
     monkeypatch.chdir(config.project_dir)

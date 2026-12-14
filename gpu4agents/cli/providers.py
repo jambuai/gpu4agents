@@ -32,6 +32,17 @@ def providers_callback(ctx: typer.Context) -> None:
         providers_command(ctx)
 
 
+@providers_app.command("ls")
+def ls_command(ctx: typer.Context) -> None:
+    """List providers, the credentials each needs, and whether each is connected.
+
+    Same output as `gpu providers`. A host app reads `gpu --json providers ls`
+    to learn which credential env vars to pass without hardcoding vendor names:
+    each row carries `name`, `required_credentials` and `connected`.
+    """
+    providers_command(ctx)
+
+
 @providers_app.command("new")
 def new_command(
     ctx: typer.Context,
@@ -107,9 +118,11 @@ def providers_command(ctx: typer.Context) -> None:
         rows.append(
             {
                 "provider": provider_cls.name,
+                "name": provider_cls.name,
                 "display_name": provider_cls.display_name,
                 "selected": provider_cls.name == selected,
                 "status": "configured" if not missing else "unavailable",
+                "connected": not missing,
                 "missing_credentials": missing,
                 "required_credentials": list(provider_cls.required_credentials),
                 "capabilities": dict(provider_cls.capabilities.__dict__),
