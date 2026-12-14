@@ -28,9 +28,7 @@ def kv_cache_gb(
     bytes per element: 2.0 for fp16 (default), 1.0 for an fp8 KV cache.
     """
     _check_positive(context_length, max_seqs)
-    total_bytes = (
-        2 * n_layers * n_kv_heads * head_dim * context_length * max_seqs * kv_bytes
-    )
+    total_bytes = 2 * n_layers * n_kv_heads * head_dim * context_length * max_seqs * kv_bytes
     return total_bytes / 1e9
 
 
@@ -48,5 +46,7 @@ def agentic_vram_gb(
     """Total GPU memory to provision: weights + KV cache + fixed overhead,
     divided by the fraction of VRAM the serving engine may use (``util``).
     """
+    if not 0 < util <= 1:
+        raise ValueError(f"util must be in (0, 1], got {util}")
     kv = kv_cache_gb(n_layers, n_kv_heads, head_dim, context_length, max_seqs, kv_bytes)
     return (weight_gb + kv + overhead_gb) / util
