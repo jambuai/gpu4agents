@@ -4,6 +4,11 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-15
+
+### Fixed
+- **`gpu recommend` and `gpu inspect-model` no longer fail on a HuggingFace 429.** A shared IP — an office, a CI runner, a phone on carrier NAT — hits HuggingFace's anonymous rate limit, and a single 429 on the model's metadata or its `config.json` used to abort sizing. The two reads now retry a rate-limit or a transient 5xx a few times with backoff (honoring `Retry-After`), cache every good document under `~/.gpu/cache/hf`, and serve from that cache when a later fetch is throttled. A persistent 429 with nothing cached now says it is a rate limit and to set `HF_TOKEN` or retry, instead of a bare status code. Setting `HF_TOKEN` (or `gpu login --hf`) still avoids the limit outright.
+
 ## [0.17.0] - 2026-12-14
 
 ### Added

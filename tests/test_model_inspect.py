@@ -9,12 +9,15 @@ import httpx
 import pytest
 import respx
 
+from gpu4agents.core import model_inspect
 from gpu4agents.core.errors import JambuError
 from gpu4agents.core.model_inspect import (
     HF_API_BASE,
     HF_HUB_BASE,
     ModelInspection,
+    ModelInspectError,
     _bytes_per_param_for,
+    fetch_hf_config,
     inspect_model,
 )
 
@@ -48,6 +51,45 @@ FP8_API = {
         "total": 27781427952,
     },
 }
+
+
+@respx.mock
+def test_config_fetch_retries_a_429_then_succeeds(monkeypatch):
+    monkeypatch.setattr(model_inspect, "_HF_ATTEMPTS", 2)
+    monkeypatch.setattr(model_inspect, "_HF_BACKOFF", 0.0)
+    url = f"{HF_HUB_BASE}/org/m/raw/main/config.json"
+    route = respx.get(url).mock(
+        side_effect=[httpx.Response(429), httpx.Response(200, json={"torch_dtype": "bfloat16"})]
+    )
+    assert fetch_hf_config("org/m")["torch_dtype"] == "bfloat16"
+    assert route.call_count == 2
+
+
+@respx.mock
+def test_config_fetch_falls_back_to_cache_when_rate_limited(monkeypatch):
+    monkeypatch.setattr(model_inspect, "_HF_ATTEMPTS", 2)
+    monkeypatch.setattr(model_inspect, "_HF_BACKOFF", 0.0)
+    url = f"{HF_HUB_BASE}/org/m/raw/main/config.json"
+    respx.get(url).mock(
+        side_effect=[
+            httpx.Response(200, json={"torch_dtype": "float16"}),
+            httpx.Response(429),
+            httpx.Response(429),
+        ]
+    )
+    assert fetch_hf_config("org/m")["torch_dtype"] == "float16"  # 200 populates the cache
+    assert fetch_hf_config("org/m")["torch_dtype"] == "float16"  # 429 x2, served from cache
+
+
+@respx.mock
+def test_config_fetch_raises_a_clear_rate_limit_error_without_cache(monkeypatch):
+    monkeypatch.setattr(model_inspect, "_HF_ATTEMPTS", 2)
+    monkeypatch.setattr(model_inspect, "_HF_BACKOFF", 0.0)
+    url = f"{HF_HUB_BASE}/org/m/raw/main/config.json"
+    respx.get(url).mock(return_value=httpx.Response(429))
+    with pytest.raises(ModelInspectError) as exc:
+        fetch_hf_config("org/m")
+    assert "429" in str(exc.value) or "rate" in str(exc.value).lower()
 
 
 def _mock(repo, api_json, config_json=None, config_status=200):

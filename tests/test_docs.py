@@ -12,7 +12,7 @@ from gpu4agents.core import events
 from gpu4agents.cli.queue import queue_app
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.17.0"
+VERSION = "0.18.0"
 
 
 def _read(*parts: str) -> str:

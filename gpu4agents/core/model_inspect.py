@@ -27,18 +27,85 @@ much VRAM it has - flagged separately, not folded into the VRAM number.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional
 
 import httpx
 
 from .agentic_sizing import agentic_vram_gb
 from .errors import JambuError
+from .paths import gpu_home
 from .tool_parsers import guess_tool_call_parser
 
 HF_API_BASE = "https://huggingface.co/api/models"
 HF_HUB_BASE = "https://huggingface.co"
+
+# HuggingFace rate-limits anonymous reads (HTTP 429); boot-time proxies and the
+# hub itself also return transient 5xx. Retry those a few times with a short
+# backoff, cache every good JSON document, and fall back to the cache when a
+# fetch is rate-limited, so a `gpu recommend` does not fail on a shared IP.
+_HF_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+_HF_ATTEMPTS = 4
+_HF_BACKOFF = 1.5
+
+
+def _hf_cache_path(url: str) -> Path:
+    key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:40]
+    return gpu_home() / "cache" / "hf" / f"{key}.json"
+
+
+def _hf_cache_read(url: str) -> Optional[dict[str, Any]]:
+    try:
+        return json.loads(_hf_cache_path(url).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _hf_cache_write(url: str, data: dict[str, Any]) -> None:
+    path = _hf_cache_path(url)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data))
+    except OSError:
+        pass  # the cache is best-effort; a read-only home must not break a fetch
+
+
+def _hf_retry_after(response: httpx.Response, default: float) -> float:
+    raw = response.headers.get("retry-after")
+    if raw:
+        try:
+            return min(float(raw), 30.0)
+        except ValueError:
+            return default
+    return default
+
+
+def _hf_get(url: str, headers: dict[str, str], timeout: float) -> httpx.Response:
+    """GET ``url``, retrying 429/5xx and transient network errors with backoff.
+
+    Returns the final response (the caller interprets its status); raises
+    ``ModelInspectError`` only when the network never answered.
+    """
+    response: Optional[httpx.Response] = None
+    for attempt in range(_HF_ATTEMPTS):
+        try:
+            response = httpx.get(url, headers=headers, timeout=timeout)
+        except httpx.HTTPError as exc:
+            if attempt + 1 < _HF_ATTEMPTS:
+                time.sleep(_HF_BACKOFF * (attempt + 1))
+                continue
+            raise ModelInspectError(f"could not reach huggingface.co: {exc}") from exc
+        if response.status_code in _HF_RETRY_STATUSES and attempt + 1 < _HF_ATTEMPTS:
+            time.sleep(_hf_retry_after(response, _HF_BACKOFF * (attempt + 1)))
+            continue
+        return response
+    assert response is not None  # the loop runs at least once
+    return response
 
 # dtype/quant-method name -> bytes per parameter. Sources: the same strings
 # HF's `safetensors` API and `config.json`'s `torch_dtype` /
@@ -299,19 +366,27 @@ def fetch_hf_api_metadata(
 ) -> dict[str, Any]:
     """GET https://huggingface.co/api/models/<repo_id>"""
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    try:
-        response = httpx.get(f"{HF_API_BASE}/{repo_id}", headers=headers, timeout=timeout)
-    except httpx.HTTPError as exc:
-        raise ModelInspectError(f"could not reach huggingface.co: {exc}") from exc
+    url = f"{HF_API_BASE}/{repo_id}"
+    response = _hf_get(url, headers, timeout)
     if response.status_code == 404:
         raise ModelInspectError(f"'{repo_id}' was not found on HuggingFace")
     if response.status_code in (401, 403):
         raise ModelInspectError(
             f"'{repo_id}' is gated or private - set HF_TOKEN (a real token with access) and retry"
         )
+    if response.status_code == 429:
+        cached = _hf_cache_read(url)
+        if cached is not None:
+            return cached
+        raise ModelInspectError(
+            f"HuggingFace rate-limited the metadata fetch for '{repo_id}' (429); "
+            "set HF_TOKEN (a real token) or retry shortly"
+        )
     if response.status_code >= 400:
         raise ModelInspectError(f"HuggingFace API returned {response.status_code} for '{repo_id}'")
-    return response.json()
+    data = response.json()
+    _hf_cache_write(url, data)
+    return data
 
 
 def fetch_hf_config(
@@ -320,10 +395,7 @@ def fetch_hf_config(
     """GET https://huggingface.co/<repo_id>/raw/<revision>/config.json"""
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     url = f"{HF_HUB_BASE}/{repo_id}/raw/{revision}/config.json"
-    try:
-        response = httpx.get(url, headers=headers, timeout=timeout)
-    except httpx.HTTPError as exc:
-        raise ModelInspectError(f"could not reach huggingface.co: {exc}") from exc
+    response = _hf_get(url, headers, timeout)
     if response.status_code == 404:
         # Not every repo ships a config.json at the root (some are pure GGUF
         # repos, for instance) - this is not fatal, just less precise.
@@ -332,12 +404,22 @@ def fetch_hf_config(
         raise ModelInspectError(
             f"'{repo_id}' is gated or private - set HF_TOKEN (a real token with access) and retry"
         )
+    if response.status_code == 429:
+        cached = _hf_cache_read(url)
+        if cached is not None:
+            return cached
+        raise ModelInspectError(
+            f"HuggingFace rate-limited the config.json fetch for '{repo_id}' (429); "
+            "set HF_TOKEN or retry shortly"
+        )
     if response.status_code >= 400:
         raise ModelInspectError(f"HuggingFace returned {response.status_code} fetching config.json")
     try:
-        return response.json()
+        data = response.json()
     except ValueError:
         return {}
+    _hf_cache_write(url, data)
+    return data
 
 
 def inspect_model(
