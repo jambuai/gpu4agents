@@ -4,6 +4,13 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-15
+
+### Fixed
+- **A setup that times out while the model is still downloading now moves to another host instead of failing.** Two Qwen2.5-7B setups in a row on RTX 3090 hosts behind one slow site never finished the ~15 GB weight download inside the 10-minute startup timeout: vLLM logged "Initializing model took 2.4 s" and then stalled, and the whole setup died on that host. A health check that runs out the clock while the server process is still alive (not crashed) is now a host failure, so the setup rents a different machine within `compute.host_attempts` — and because that host failed, the next attempt prefers a new host. A model server that actually dies is still a plain startup error (exit 11): the same config would fail on every machine.
+- **A model's own download floor survives `provider.min_inet_down_mbps: 0`.** The Vast search already asks for a downlink fast enough to pull the weights in a few minutes, taking the higher of the configured floor (500 Mbps by default) and the one the model's size implies. Setting the Vast option to 0 used to drop both, so a 15 GB model could land on a slow-pipe host; it now waives only the default floor and keeps the size-derived one. The floor applies on the first search, on every retry, and on the `setup --offer` path (all go through the same offer query).
+- **A created instance is never left billing with no local record.** On Vast, `setup()` creates the contract — which starts the bill — and then reads it back for its address. If that read failed right after the create (a provider API hiccup), the exception escaped and the engine never persisted the instance, leaving a machine billing that `gpu destroy` could not see. The read-back failure is now caught: setup returns the contract it already holds (id, GPU, price from the offer), the engine persists it at once, and the machine is destroyable. A create whose own call never returns a contract id is still reconciled by `gpu ls` / `gpu sweep`.
+
 ## [0.18.0] - 2026-12-15
 
 ### Fixed

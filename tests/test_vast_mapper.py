@@ -253,6 +253,29 @@ def test_the_search_asks_for_a_fast_pipe_by_default():
     assert mapper.build_search_query(_spec(), VastOptions())["inet_down"] == {"gte": 500.0}
 
 
+def test_a_big_models_download_floor_survives_the_vast_floor_being_off():
+    """Live: two 15 GB setups landed on a slow-pipe host and timed out. The
+    model's own size-derived floor must apply even when min_inet_down_mbps is 0."""
+    spec = _spec()
+    spec.min_download_mbps = 800.0
+    options = VastOptions(min_inet_down_mbps=0)
+    assert mapper.build_search_query(spec, options)["inet_down"] == {"gte": 800.0}
+
+
+def test_the_higher_of_the_two_floors_wins():
+    spec = _spec()
+    spec.min_download_mbps = 800.0
+    assert mapper.build_search_query(spec, VastOptions())["inet_down"] == {"gte": 800.0}
+    spec.min_download_mbps = 100.0
+    assert mapper.build_search_query(spec, VastOptions())["inet_down"] == {"gte": 500.0}
+
+
+def test_no_floor_at_all_leaves_the_pipe_filter_off():
+    spec = _spec()
+    assert spec.min_download_mbps is None
+    assert "inet_down" not in mapper.build_search_query(spec, VastOptions(min_inet_down_mbps=0))
+
+
 def test_find_offers_drops_excluded_machines_even_if_the_server_returns_them(monkeypatch):
     from gpu4agents.providers.vast.provider import VastProvider
 

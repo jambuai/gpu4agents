@@ -32,6 +32,7 @@ from .errors import (
     BudgetExceededError,
     CapacityUnavailableError,
     ConfigError,
+    HealthTimeout,
     HostFailure,
     JambuError,
     LockBusy,
@@ -1527,13 +1528,28 @@ class Engine:
                 )
             return reason
 
-        wait_for_healthy(
-            url,
-            timeout=self.config.startup_timeout_s,
-            interval=self.config.health_interval_s,
-            on_attempt=_progress,
-            should_abort=_abort,
-        )
+        try:
+            wait_for_healthy(
+                url,
+                timeout=self.config.startup_timeout_s,
+                interval=self.config.health_interval_s,
+                on_attempt=_progress,
+                should_abort=_abort,
+            )
+        except HealthTimeout as exc:
+            # The startup clock ran out with the server still not answering. If
+            # its process is alive and the instance is still there, the host was
+            # just too slow - most often a 15 GB weight download on a slow pipe
+            # (swarm, 2026-12-15). Hand it back as a host failure so the setup
+            # loop rents a different machine (BadHosts prefers a new host/site);
+            # a dead process or a vanished instance stays a config fault.
+            if self._instance_gone(state) is None and self._runtime_exited(state) is None:
+                raise HostFailure(
+                    str(exc),
+                    reason="model server not ready within the startup timeout (slow host)",
+                    instance=state.instance,
+                ) from exc
+            raise
         self._wait_secondary_endpoints(state)
         client = self.beacon(state)
         if client is not None:

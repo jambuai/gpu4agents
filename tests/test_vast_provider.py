@@ -12,6 +12,7 @@ from gpu4agents.core.credentials import CredentialResolver
 from gpu4agents.core.errors import (
     AuthenticationError,
     CapacityUnavailableError,
+    ProviderError,
     UnsupportedCapabilityError,
 )
 from gpu4agents.core.models import InstanceState
@@ -88,6 +89,29 @@ def test_setup_creates_an_instance_from_the_cheapest_offer(provider):
     payload = create.calls[0].request.content.decode()
     assert "vllm/vllm-openai:latest" in payload
     assert "-p 8000:8000" in payload
+
+
+@respx.mock
+def test_a_created_contract_is_never_stranded_when_the_read_back_fails(provider):
+    """create_instance started the bill. If reading the contract back raises,
+    setup must still hand the engine a destroyable instance, not leak a billing
+    machine with no local record."""
+    respx.put(f"{API_BASE}/search/asks/").mock(
+        return_value=httpx.Response(200, json={"offers": [OFFER]})
+    )
+    respx.put(f"{API_BASE}/asks/777/").mock(
+        return_value=httpx.Response(200, json={"success": True, "new_contract": 19384723})
+    )
+
+    def _boom(_instance_id):
+        raise ProviderError("vast read timed out right after the contract was created")
+
+    provider._read_instance = _boom
+
+    instance = provider.setup(provider.build_spec_preview(provider.config))
+    assert instance.id == "19384723"
+    assert instance.gpu_name == "RTX 4090"
+    assert instance.hourly_cost_usd == 0.35
 
 
 @respx.mock

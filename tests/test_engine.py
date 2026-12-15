@@ -898,6 +898,54 @@ def test_a_model_download_killed_by_the_host_network_moves_to_another_host(engin
     assert engine.provider.instances == {}
 
 
+def test_a_startup_timeout_with_the_server_still_alive_moves_to_another_host(engine, monkeypatch):
+    """Live: a 15 GB model never finished downloading within startup_timeout and
+    the whole setup died on that host. A timeout while the server process is
+    still alive is the host's fault (a slow pipe), so another host gets a turn."""
+    from gpu4agents.core.errors import HealthTimeout, HostFailure
+
+    # alive=None: the watchdog pings, and reports the model server has NOT exited.
+    monkeypatch.setattr(engine, "beacon", lambda _state: _DeadRuntimeWatchdog(alive=None))
+
+    def _timeout(url, timeout, **_kwargs):
+        raise HealthTimeout(
+            f"model server did not become healthy within {int(timeout)}s "
+            f"({url}, last probe: RemoteProtocolError)."
+        )
+
+    monkeypatch.setattr("gpu4agents.core.engine.wait_for_healthy", _timeout)
+    monkeypatch.setattr("gpu4agents.core.engine.time.sleep", lambda _seconds: None)
+
+    with pytest.raises(HostFailure):
+        engine.setup()
+
+    assert engine.provider.counter == engine.config.compute.host_attempts
+    assert len(_events(engine, "host_failed")) == engine.config.compute.host_attempts
+    assert engine.provider.instances == {}
+
+
+def test_a_startup_timeout_after_the_server_died_is_still_the_configs_fault(engine, monkeypatch):
+    """A dead process is caught by should_abort before the deadline; but if a
+    HealthTimeout ever surfaces with the process gone, it stays a plain startup
+    error (exit 11), not a host rotation."""
+    from gpu4agents.core.errors import HealthTimeout, HostFailure, RuntimeStartupError
+
+    monkeypatch.setattr(engine, "beacon", lambda _state: _DeadRuntimeWatchdog(alive=False))
+
+    def _timeout(url, timeout, **_kwargs):
+        raise HealthTimeout("model server did not become healthy within 600s")
+
+    monkeypatch.setattr("gpu4agents.core.engine.wait_for_healthy", _timeout)
+    monkeypatch.setattr("gpu4agents.core.engine.time.sleep", lambda _seconds: None)
+
+    with pytest.raises(RuntimeStartupError) as caught:
+        engine.setup()
+
+    assert not isinstance(caught.value, HostFailure)
+    assert engine.provider.counter == 1, "a config fault fails on every machine"
+    assert not _events(engine, "host_failed")
+
+
 def test_failed_hosts_are_remembered_by_the_next_setup(write_config, monkeypatch):
     from gpu4agents.core.errors import HostFailure
     from gpu4agents.core.hosts import BadHosts

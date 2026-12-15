@@ -316,7 +316,15 @@ class VastProvider(GPUProvider):
                 continue
 
             instance_id = str(created.get("new_contract"))
-            instance = self._read_instance(instance_id)
+            # The contract exists now and the bill has started. If reading it
+            # back fails (a provider API hiccup right after create), do NOT let
+            # that escape: it would leave a billing machine with no local record
+            # for the engine to persist and destroy. Fall back to what the offer
+            # already told us.
+            try:
+                instance = self._read_instance(instance_id)
+            except ProviderError:
+                instance = None
             if instance is None:
                 instance = Instance(
                     id=instance_id,

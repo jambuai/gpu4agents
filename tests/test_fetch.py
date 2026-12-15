@@ -406,4 +406,9 @@ def test_the_vast_offer_floor_grows_with_the_model(write_config, monkeypatch):
     assert engine.build_spec().min_download_mbps == 5000  # capped
     monkeypatch.setattr(Engine, "weights_bytes", lambda self: 1_000_000_000)
     assert build_search_query(engine.build_spec(), VastOptions())["inet_down"] == {"gte": 500.0}
-    assert "inet_down" not in build_search_query(engine.build_spec(), VastOptions(min_inet_down_mbps=0))
+    # min_inet_down_mbps: 0 turns off the *default* 500 floor, but the model's
+    # own size-derived floor still applies - a big download must not land on a
+    # slow host just because the default was waived (swarm, 2026-12-15).
+    assert build_search_query(
+        engine.build_spec(), VastOptions(min_inet_down_mbps=0)
+    )["inet_down"] == {"gte": 89.0}  # 1 GB in 90 s

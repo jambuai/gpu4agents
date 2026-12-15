@@ -222,10 +222,13 @@ def build_search_query(
         query["gpu_ram"] = {"gte": float(spec.gpu.min_vram_gb) * 1024.0}
     if options.min_reliability:
         query["reliability2"] = {"gte": float(options.min_reliability)}
-    if options.min_inet_down_mbps:
-        # Raised for a big model so its weights arrive in minutes; 0 turns
-        # the floor off altogether.
-        floor = max(float(options.min_inet_down_mbps), float(spec.min_download_mbps or 0))
+    # A big model's weights must arrive in minutes: take the higher of the
+    # configured floor and the one the model's size implies. Setting
+    # min_inet_down_mbps to 0 turns off the *default* floor, but a model whose
+    # own size demands a fast pipe still keeps one - a 15 GB download on a slow
+    # host is what times the setup out (swarm, 2026-12-15).
+    floor = max(float(options.min_inet_down_mbps or 0), float(spec.min_download_mbps or 0))
+    if floor:
         query["inet_down"] = {"gte": floor}
     min_cuda = effective_min_cuda(spec, options)
     if min_cuda:

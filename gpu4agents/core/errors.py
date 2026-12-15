@@ -67,6 +67,14 @@ class RuntimeStartupError(JambuError):
     exit_code = 11
 
 
+class HealthTimeout(RuntimeStartupError):
+    """The model server never passed its health check before the startup
+    timeout elapsed, and nothing aborted the wait early: the process was still
+    there, just not ready. The caller decides whether that is a slow host worth
+    replacing or a config that needs a longer timeout.
+    """
+
+
 class HostFailure(RuntimeStartupError):
     """The machine failed, not the config: another host may well succeed.
 

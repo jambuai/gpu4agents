@@ -11,7 +11,7 @@ from typing import Callable, Optional
 
 import httpx
 
-from .errors import RuntimeStartupError
+from .errors import HealthTimeout, RuntimeStartupError
 
 
 def probe(url: str, timeout: float = 5.0) -> tuple[bool, str]:
@@ -55,7 +55,7 @@ def wait_for_healthy(
             on_attempt(attempt, max(0.0, deadline - time.time()), last_detail)
         time.sleep(interval)
 
-    raise RuntimeStartupError(
+    raise HealthTimeout(
         f"model server did not become healthy within {int(timeout)}s "
         f"({url}, last probe: {last_detail}). "
         "Check `gpu logs` - model downloads can be slow on first boot."
