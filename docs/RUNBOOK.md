@@ -121,7 +121,7 @@ Se você esquecer, o watchdog tira a máquina do ar depois de 15 minutos sem uso
 | `Vast.ai did not accept this key` | A chave foi copiada errada: copie de novo em https://cloud.vast.ai/manage-keys/ e rode `gpu login` |
 | `gpu setup` falha no boot | Leia `.gpu/logs/setup-failure-<id>.log`. Host ruim: tente outra oferta. Arquitetura sem suporte ou VRAM curta: troque o modelo ou a placa |
 | Claude Code recebe 503 ou `upstream unreachable` | A máquina saiu do ar por ociosidade. `gpu status` confirma; `gpu offers` e `gpu setup --offer <id>` sobem outra |
-| `cannot bind 127.0.0.1:18090` | A porta está ocupada: troque `gateway.listen` no `gpu.yaml` |
+| `cannot bind 127.0.0.1:18090` | A porta está ocupada: suba o gateway em outra porta com `gpu gateway start --listen host:porta` (e reinstale o serviço com `gpu gateway install` se usar o unit do systemd). O gateway é um só por usuário e multiplexa os projetos pelo prefixo `/<projeto>`; não há mais `gateway.listen` por projeto no `gpu.yaml`. |
 | Ferramentas não disparam | `gpu status` mostra `tools=<parser>`. Ajuste `runtime.tool_call_parser` e rode `gpu setup --recreate` |
 | Máquina esquecida na conta | `gpu ls`, depois `gpu adopt <id>` e `gpu destroy` |
 

@@ -1,13 +1,14 @@
-"""A per-project local service that runs ``gpu gateway start``: a systemd user unit,
+"""The local service that runs ``gpu gateway start``: a systemd user unit,
 Linux only (``install_service`` raises NotImplementedError on other platforms).
 
-Unlike the sweep timer (one oneshot for all projects), the gateway is bound to
-one project's model, so its unit is per-project and pins the project directory
-as its working directory. It is a long-lived service: ``Type=simple`` with
-``Restart=always`` so a crash respawns, and ``WantedBy=default.target`` plus
-``loginctl enable-linger`` so it survives logout and reboot. The gateway only
-reads the project's ``gpu.yaml`` and ``.gpu/state.json`` (never provider
-credentials), so the unit needs no secrets in its environment.
+There is one gateway per user, not one per project: the daemon multiplexes
+every registered project by the ``/<project>`` prefix in the request path, so
+its unit is a single user-level service (not tied to any one project
+directory). It is a long-lived service: ``Type=simple`` with ``Restart=always``
+so a crash respawns, and ``WantedBy=default.target`` plus ``loginctl
+enable-linger`` so it survives logout and reboot. The gateway resolves each
+project's upstream from its ``.gpu/state.json`` and reads no provider
+credentials, so the unit needs no secrets in its environment.
 
 Writing the files is all this module does; enabling them is the printed command.
 """

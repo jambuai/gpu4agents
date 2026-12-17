@@ -110,3 +110,22 @@ def test_gateway_multiplexes_two_projects_by_path_prefix():
         server.stop()
         upA.shutdown()
         upB.shutdown()
+
+
+def test_gateway_503_body_is_valid_json_even_with_backticks():
+    # Claude Code parses this body when an endpoint dies mid-run. A reason
+    # with backticks (and no single quote) must not come out as repr-style
+    # single-quoted, invalid JSON.
+    msg = "no endpoint; run `gpu setup` first"
+    cfg = GatewayConfig(listen=f"127.0.0.1:{_free_port()}")
+    server = GatewayServer(cfg, resolver=lambda path: msg)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    time.sleep(0.2)
+    try:
+        r = httpx.get(f"http://{cfg.listen}/ep-x/v1/models", timeout=10)
+        assert r.status_code == 503
+        body = json.loads(r.text)  # must not raise
+        assert body["error"]["type"] == "gateway_error"
+        assert body["error"]["message"] == msg
+    finally:
+        server.stop()

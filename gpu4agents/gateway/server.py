@@ -12,6 +12,7 @@ httpx is the only non-stdlib dependency, and it is already required by the CLI.
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -132,7 +133,10 @@ def make_handler(resolver: Resolver, log: Callable[[str], None],
             self.send_header("X-Gpu4agents-Gateway", kind)
 
         def _error(self, code: int, message: str) -> None:
-            body = (f'{{"error":{{"type":"gateway_error","message":{message!r}}}}}').encode()
+            # json.dumps, not an f-string with {message!r}: repr emits
+            # single-quoted strings, which are not valid JSON. The client
+            # (Claude Code) parses this body when an endpoint dies mid-run.
+            body = json.dumps({"error": {"type": "gateway_error", "message": message}}).encode()
             self.send_response(code)
             self._identify()
             self.send_header("Content-Type", "application/json")
