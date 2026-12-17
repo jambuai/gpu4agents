@@ -361,6 +361,20 @@ def _is_hybrid_attention(model_type: Optional[str], architectures: list[str]) ->
     return any(marker in haystack for marker in _HYBRID_ATTENTION_MARKERS)
 
 
+def _hf_denied_message(repo_id: str, status: int, token: Optional[str]) -> str:
+    """A 401/403 means two very different things. With a token, the token is the
+    problem (invalid, expired, or without access) — saying "gated" sent users
+    hunting for a model problem that isn't there (a stale smoke-test token once
+    read as a private repo and failed `gpu setup` with exit 2). Without a token,
+    it is the model that needs one."""
+    if token:
+        return (
+            f"HuggingFace denied '{repo_id}' (HTTP {status}) with the token set: the HF token is "
+            "invalid, expired, or lacks access. Fix HF_TOKEN, or drop it if the repo is public."
+        )
+    return f"'{repo_id}' is gated or private - set HF_TOKEN (a real token with access) and retry"
+
+
 def fetch_hf_api_metadata(
     repo_id: str, token: Optional[str] = None, timeout: float = 20.0
 ) -> dict[str, Any]:
@@ -371,9 +385,7 @@ def fetch_hf_api_metadata(
     if response.status_code == 404:
         raise ModelInspectError(f"'{repo_id}' was not found on HuggingFace")
     if response.status_code in (401, 403):
-        raise ModelInspectError(
-            f"'{repo_id}' is gated or private - set HF_TOKEN (a real token with access) and retry"
-        )
+        raise ModelInspectError(_hf_denied_message(repo_id, response.status_code, token))
     if response.status_code == 429:
         cached = _hf_cache_read(url)
         if cached is not None:
@@ -401,9 +413,7 @@ def fetch_hf_config(
         # repos, for instance) - this is not fatal, just less precise.
         return {}
     if response.status_code in (401, 403):
-        raise ModelInspectError(
-            f"'{repo_id}' is gated or private - set HF_TOKEN (a real token with access) and retry"
-        )
+        raise ModelInspectError(_hf_denied_message(repo_id, response.status_code, token))
     if response.status_code == 429:
         cached = _hf_cache_read(url)
         if cached is not None:

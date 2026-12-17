@@ -32,6 +32,12 @@ def _slug(project_dir: Path) -> str:
     return f"{base}-{digest}"
 
 
+def project_slug(project_dir: Path) -> str:
+    """The stable per-project id used to route `/<slug>` through the gateway and
+    to name the project's systemd unit."""
+    return _slug(project_dir)
+
+
 def unit_name(project_dir: Path) -> str:
     return f"{PREFIX}-{_slug(project_dir)}"
 

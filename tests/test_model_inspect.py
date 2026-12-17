@@ -17,6 +17,7 @@ from gpu4agents.core.model_inspect import (
     ModelInspection,
     ModelInspectError,
     _bytes_per_param_for,
+    fetch_hf_api_metadata,
     fetch_hf_config,
     inspect_model,
 )
@@ -300,3 +301,34 @@ def test_agentic_min_vram_none_when_dims_missing():
     insp = _inspection_with_config({}, total_params=7_600_000_000, dtype="bf16")
     assert insp.agentic_min_vram_gb(8192, 1) is None
     assert "n_kv_heads" in insp.to_dict()
+
+
+@respx.mock
+def test_a_401_with_a_token_blames_the_token_not_gating():
+    # A bad or expired token 401s even on a public repo; the error must say the
+    # token is the problem, not that the model is gated (the root cause of a
+    # confusing "gpu setup exited 2" when a stale smoke-test token was saved).
+    respx.get(f"{HF_API_BASE}/org/public-model").mock(return_value=httpx.Response(401))
+    with pytest.raises(ModelInspectError) as exc:
+        fetch_hf_api_metadata("org/public-model", token="hf_bogus")
+    msg = str(exc.value).lower()
+    assert "token" in msg and "invalid" in msg
+    assert "gated or private" not in msg
+
+
+@respx.mock
+def test_a_401_without_a_token_says_gated():
+    respx.get(f"{HF_API_BASE}/org/gated-model").mock(return_value=httpx.Response(401))
+    with pytest.raises(ModelInspectError) as exc:
+        fetch_hf_api_metadata("org/gated-model")
+    assert "gated or private" in str(exc.value).lower()
+
+
+@respx.mock
+def test_config_fetch_401_with_a_token_blames_the_token():
+    url = f"{HF_HUB_BASE}/org/public-model/raw/main/config.json"
+    respx.get(url).mock(return_value=httpx.Response(401))
+    with pytest.raises(ModelInspectError) as exc:
+        fetch_hf_config("org/public-model", token="hf_bogus")
+    msg = str(exc.value).lower()
+    assert "token" in msg and "gated or private" not in msg

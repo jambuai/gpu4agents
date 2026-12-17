@@ -52,8 +52,71 @@ class EndpointSource:
             return self._up
 
 
-def make_handler(config: GatewayConfig, adapter: GatewayAdapter, source: EndpointSource,
-                 log: Callable[[str], None]) -> type[BaseHTTPRequestHandler]:
+class RouteResolution:
+    """Where one request goes: which adapter and upstream, and the path to send
+    upstream (with any ``/<project>`` prefix already stripped)."""
+
+    __slots__ = ("adapter", "source", "upstream_path")
+
+    def __init__(self, adapter: GatewayAdapter, source: EndpointSource, upstream_path: str) -> None:
+        self.adapter = adapter
+        self.source = source
+        self.upstream_path = upstream_path
+
+
+# A resolver maps a request path to a RouteResolution, or returns a string that
+# is the reason for a 503 (unknown project, project not ready).
+Resolver = Callable[[str], "RouteResolution | str"]
+
+
+def single_route(adapter: GatewayAdapter, source: EndpointSource) -> Resolver:
+    """One fixed adapter+upstream for every path (the classic one-project gateway)."""
+
+    def resolve(path: str) -> "RouteResolution | str":
+        return RouteResolution(adapter, source, path)
+
+    return resolve
+
+
+class ProjectRouter:
+    """Routes ``/<project-slug>/rest`` to that project's adapter and upstream.
+
+    ``resolve_dir(slug)`` returns the project directory for a slug (or None), and
+    ``build_route(project_dir)`` returns ``(adapter, EndpointSource)`` for it (or
+    None when the project has no gpu.yaml the gateway can serve). Built routes are
+    cached per slug; the EndpointSource still refreshes the upstream per its TTL,
+    so a re-rented machine is followed without rebuilding the route.
+    """
+
+    def __init__(self, resolve_dir: Callable[[str], Optional["Path"]],
+                 build_route: Callable[["Path"], Optional[tuple]],
+                 log: Callable[[str], None] = lambda _m: None) -> None:
+        self._resolve_dir = resolve_dir
+        self._build_route = build_route
+        self._log = log
+        self._lock = threading.Lock()
+        self._cache: dict[str, tuple] = {}
+
+    def __call__(self, path: str) -> "RouteResolution | str":
+        slug, _, rest = path.lstrip("/").partition("/")
+        if not slug:
+            return "no project in the path: point ANTHROPIC_BASE_URL at http://HOST:PORT/<project>"
+        with self._lock:
+            route = self._cache.get(slug)
+            if route is None:
+                project_dir = self._resolve_dir(slug)
+                if project_dir is None:
+                    return f"unknown project '{slug}': not registered here (run `gpu setup` in it)"
+                route = self._build_route(project_dir)
+                if route is None:
+                    return f"project '{slug}' is not ready: run `gpu setup`"
+                self._cache[slug] = route
+                self._log(f"routing /{slug} -> {project_dir}")
+        adapter, source = route
+        return RouteResolution(adapter, source, "/" + rest)
+
+
+def make_handler(resolver: Resolver, log: Callable[[str], None]) -> type[BaseHTTPRequestHandler]:
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -73,6 +136,12 @@ def make_handler(config: GatewayConfig, adapter: GatewayAdapter, source: Endpoin
             self.close_connection = True
 
         def _proxy(self) -> None:
+            resolution = resolver(self.path)
+            if isinstance(resolution, str):
+                return self._error(503, resolution)
+            adapter = resolution.adapter
+            source = resolution.source
+            upstream_path = resolution.upstream_path
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else b""
             last_err: Optional[Exception] = None
@@ -82,7 +151,7 @@ def make_handler(config: GatewayConfig, adapter: GatewayAdapter, source: Endpoin
                     return self._error(503, "no endpoint; run `gpu setup` first")
                 headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
                 headers, out = adapter.rewrite_request(headers, body, up)
-                url = up.endpoint.rstrip("/") + adapter.target_path(self.path)
+                url = up.endpoint.rstrip("/") + adapter.target_path(upstream_path)
                 try:
                     with httpx.Client(timeout=httpx.Timeout(600.0, connect=15.0)) as client:
                         with client.stream(self.command, url, content=out, headers=headers) as resp:
@@ -128,12 +197,20 @@ def make_handler(config: GatewayConfig, adapter: GatewayAdapter, source: Endpoin
 class GatewayServer:
     """Owns the ThreadingHTTPServer; ``serve_forever`` blocks."""
 
-    def __init__(self, config: GatewayConfig, adapter: GatewayAdapter, source: EndpointSource,
-                 log: Callable[[str], None] = lambda _m: None) -> None:
+    def __init__(self, config: GatewayConfig, adapter: Optional[GatewayAdapter] = None,
+                 source: Optional[EndpointSource] = None,
+                 log: Callable[[str], None] = lambda _m: None, *,
+                 resolver: Optional[Resolver] = None) -> None:
         host, port = config.listen_host_port
         self._log = log
-        self._adapter_name = adapter.name
-        handler = make_handler(config, adapter, source, log)
+        if resolver is None:
+            if adapter is None or source is None:
+                raise ValueError("GatewayServer needs either (adapter, source) or resolver=")
+            resolver = single_route(adapter, source)
+            self._adapter_name = adapter.name
+        else:
+            self._adapter_name = "multiplex"
+        handler = make_handler(resolver, log)
         self._httpd = ThreadingHTTPServer((host, port), handler)
         self._httpd.daemon_threads = True
         self.host, self.port = host, port
