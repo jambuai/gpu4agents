@@ -43,10 +43,17 @@ class CredentialResolver:
         project_dir: Optional[Path] = None,
         profile: str = "default",
         extra_sources: Optional[list[tuple[str, Path]]] = None,
+        env_only: Optional[bool] = None,
     ) -> None:
         self.project_dir = Path(project_dir or Path.cwd())
         self.profile = profile
-        self.sources: list[tuple[str, Path]] = [
+        # Strict mode: resolve from the environment only, never a file. Default
+        # from GPU_CREDENTIALS so a host can force it for every command.
+        self.env_only = (
+            env_only if env_only is not None
+            else os.environ.get("GPU_CREDENTIALS") == "env-only"
+        )
+        self.sources: list[tuple[str, Path]] = [] if self.env_only else [
             ("project .env", self.project_dir / ".env"),
             ("user credentials", gpu_home() / "credentials"),
             *(extra_sources or []),
