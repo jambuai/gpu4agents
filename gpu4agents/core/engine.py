@@ -420,7 +420,6 @@ class Engine:
             state.state = InstanceState.DESTROYED.value
             return state
 
-        self._assert_account(state)
         instance = state.instance or Instance(id=state.instance_id, provider=self.provider.name)
         try:
             status = self.provider.status(instance)
@@ -433,6 +432,12 @@ class Engine:
 
         previous = state.state
         if not status.exists:
+            # The machine is invisible to this key. Before trusting that as
+            # "gone", make sure this is even the right account: a provider shows
+            # only its own instances, so another account's machine reads exactly
+            # like a destroyed one. On a healthy (exists) machine this key owns
+            # it, so no check (and no extra provider call) is needed.
+            self._assert_account(state)
             likely = self._why_missing(state)
             instance_id = state.instance_id
             seen = self._last_seen(state)

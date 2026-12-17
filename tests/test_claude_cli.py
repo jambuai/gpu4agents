@@ -105,6 +105,7 @@ def test_ensure_gateway_restarts_own_stale_single_daemon(monkeypatch):
     seq = iter(["single", "multiplex"])
     monkeypatch.setattr(cc, "_gateway_kind", lambda h, p: next(seq))
     monkeypatch.setattr(cc.gw_process, "running_pid", lambda: 4321)  # ours, alive
+    monkeypatch.setattr(cc.gw_process, "pid_is_gateway", lambda pid: True)  # confirmed ours
     stopped, popped = [], []
     monkeypatch.setattr(cc.gw_process, "stop_gateway", lambda **k: stopped.append(True))
     monkeypatch.setattr(cc.subprocess, "Popen", lambda *a, **k: popped.append(True))
@@ -119,6 +120,33 @@ def test_ensure_gateway_restarts_own_stale_single_daemon(monkeypatch):
     cc._ensure_gateway(_Ctx(), "127.0.0.1", 18090)
     assert stopped == [True]  # stopped our stale single daemon
     assert popped == [True]   # and started the multiplexer
+
+
+def test_ensure_gateway_refuses_when_stale_pid_is_not_our_gateway(monkeypatch):
+    # The pidfile pid is alive but the OS reused it for an unrelated process
+    # (its cmdline is not a gpu gateway). We must NOT kill it: refuse instead.
+    import typer
+    from gpu4agents.cli import claude as cc
+
+    monkeypatch.setattr(cc, "_gateway_kind", lambda h, p: "single")
+    monkeypatch.setattr(cc.gw_process, "running_pid", lambda: 9999)   # alive...
+    monkeypatch.setattr(cc.gw_process, "pid_is_gateway", lambda pid: False)  # ...but not ours
+    stopped, popped = [], []
+    monkeypatch.setattr(cc.gw_process, "stop_gateway", lambda **k: stopped.append(True))
+    monkeypatch.setattr(cc.subprocess, "Popen", lambda *a, **k: popped.append(True))
+
+    class _Ctx:
+        def config(self):
+            class _C:
+                project_dir = "/tmp/x"
+
+            return _C()
+
+    with pytest.raises(typer.Exit) as ei:
+        cc._ensure_gateway(_Ctx(), "127.0.0.1", 18090)
+    assert ei.value.exit_code == 12
+    assert stopped == []  # never killed the unrelated process
+    assert popped == []
 
 
 def test_adapter_mismatch_warning_goes_to_stderr(tmp_path, monkeypatch):

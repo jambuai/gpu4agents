@@ -150,6 +150,20 @@ def running_pid() -> Optional[int]:
     return None
 
 
+def pid_is_gateway(pid: int) -> bool:
+    """True only when the live ``pid`` is actually a gpu gateway process (its
+    cmdline runs ``gpu ... gateway``). A pidfile can go stale and the OS reuse
+    its pid for something unrelated; confirming the cmdline keeps us from
+    killing that process when deciding a legacy daemon is "ours". No /proc
+    (non-Linux) means we cannot confirm, so we say no."""
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+    cmd = raw.replace(b"\x00", b" ").decode("utf-8", "replace").lower()
+    return "gateway" in cmd and ("gpu4agents" in cmd or "gpu" in cmd)
+
+
 def stop_gateway(*, timeout: float = 5.0) -> dict:
     """Stop the gateway daemon, best effort, and clear its pidfile.
 

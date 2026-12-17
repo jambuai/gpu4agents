@@ -75,7 +75,11 @@ def _ensure_gateway(context, host: str, port: int) -> None:
     if kind == "multiplex":
         return
     if kind == "single":
-        if gw_process.running_pid() is not None:
+        pid = gw_process.running_pid()
+        # Only replace a legacy daemon we can confirm is ours: a live pid from
+        # our pidfile whose process really is a gpu gateway. A stale pidfile the
+        # OS reused for an unrelated process must never get that process killed.
+        if pid is not None and gw_process.pid_is_gateway(pid):
             err_console.print(
                 f"[dim]replacing a legacy single-project gateway on {host}:{port} ...[/dim]"
             )
