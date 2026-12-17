@@ -149,6 +149,84 @@ def test_service_slug_is_stable_and_per_project(tmp_path):
     assert a == svc.unit_name(tmp_path / "proj-a")  # deterministic
 
 
+# --- local process lifecycle: start records a pid, stop ends it ------------
+
+def _init_claude_project(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+    from gpu4agents.cli.main import app
+
+    monkeypatch.chdir(tmp_path)
+    r = CliRunner().invoke(app, ["init", "--model", "org/m", "--engine", "vllm", "--claude"])
+    assert r.exit_code == 0, r.stdout
+
+
+def test_gateway_start_records_its_pid(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+    from gpu4agents.cli.main import app
+    from gpu4agents.cli import gateway as gw
+
+    _init_claude_project(tmp_path, monkeypatch)
+    recorded = {}
+
+    class _Stub:
+        def __init__(self, *a, **k):
+            pass
+
+        def serve_forever(self):
+            pass
+
+    monkeypatch.setattr(gw, "GatewayServer", _Stub)
+    monkeypatch.setattr(gw, "_conn_provider", lambda context: (lambda: {}))
+    monkeypatch.setattr(
+        gw.gw_process, "write_pidfile",
+        lambda project_dir, pid=None: recorded.update(dir=str(project_dir)),
+    )
+    r = CliRunner().invoke(app, ["gateway", "start"])
+    assert r.exit_code == 0, r.stdout
+    assert recorded.get("dir") == str(tmp_path)  # it recorded its pid for `gateway stop`
+
+
+def test_gateway_stop_ends_a_running_gateway(tmp_path, monkeypatch):
+    import subprocess
+    from typer.testing import CliRunner
+    from gpu4agents.cli.main import app
+    from gpu4agents.gateway import process as proc
+
+    _init_claude_project(tmp_path, monkeypatch)
+    child = subprocess.Popen(["sleep", "30"])
+    proc.write_pidfile(tmp_path, child.pid)
+    try:
+        r = CliRunner().invoke(app, ["--json", "gateway", "stop"])
+        assert r.exit_code == 0, r.stdout
+        payload = json.loads(r.stdout)
+        assert payload["stopped"] is True
+        assert payload["pid"] == child.pid
+        child.wait(timeout=5)
+        assert proc.read_pidfile(tmp_path) is None
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+def test_gateway_status_reports_the_running_pid(tmp_path, monkeypatch):
+    import subprocess
+    from typer.testing import CliRunner
+    from gpu4agents.cli.main import app
+    from gpu4agents.gateway import process as proc
+
+    _init_claude_project(tmp_path, monkeypatch)
+    child = subprocess.Popen(["sleep", "30"])
+    proc.write_pidfile(tmp_path, child.pid)
+    try:
+        r = CliRunner().invoke(app, ["--json", "gateway", "status"])
+        assert r.exit_code == 0, r.stdout
+        assert json.loads(r.stdout)["pid"] == child.pid
+    finally:
+        child.kill()
+        child.wait()
+
+
 # --- end to end: forward + rewrite + follow the endpoint -------------------
 
 class _Echo(BaseHTTPRequestHandler):

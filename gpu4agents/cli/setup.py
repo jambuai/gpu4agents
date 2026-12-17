@@ -23,6 +23,7 @@ from ..core.config import (
     SERVE_CONFIG_TEMPLATE,
 )
 from ..core.errors import JambuError
+from ..gateway import process as gw_process
 from ._common import console, fmt_money, get_context, handle, print_json, register_project
 
 
@@ -67,6 +68,14 @@ def init_command(
         help=(
             "Ready for Claude Code (`gpu claude`): a gateway that translates its Anthropic "
             "requests for vLLM, and a 32k context window that fits its prompt and tools."
+        ),
+    ),
+    gateway_listen: Optional[str] = typer.Option(
+        None,
+        "--gateway-listen",
+        help=(
+            "host:port for the Claude Code gateway (default: a free loopback port, so two "
+            "projects on one host do not collide). Needs --claude."
         ),
     ),
     force: bool = typer.Option(False, "--force", help="Overwrite an existing config file."),
@@ -136,6 +145,9 @@ def init_command(
     if claude and (flat or engine not in ("auto", "vllm")):
         console.print(Text("! --claude needs a chat model on vllm in gpu.yaml: drop --flat and --engine", style="yellow"))
         raise typer.Exit(2)
+    if gateway_listen and not claude:
+        console.print(Text("! --gateway-listen configures the Claude Code gateway: add --claude", style="yellow"))
+        raise typer.Exit(2)
     model_given = ctx.get_parameter_source("model") is not None and (
         ctx.get_parameter_source("model").name != "DEFAULT"
     )
@@ -192,9 +204,19 @@ def init_command(
         if engine != "vllm":
             console.print(Text(f"! --claude needs a chat model; {model} is served by {engine}", style="yellow"))
             raise typer.Exit(2)
+        if gateway_listen:
+            host, _, port = gateway_listen.rpartition(":")
+            if not host or not port.isdigit():
+                console.print(Text(f"! --gateway-listen must be host:port, got {gateway_listen!r}", style="yellow"))
+                raise typer.Exit(2)
+            listen_addr = gateway_listen
+        else:
+            # A free loopback port, recorded in gpu.yaml, so a second project on
+            # this host gets its own and the two gateways never fight over 18090.
+            listen_addr = f"127.0.0.1:{gw_process.free_loopback_port()}"
         content = content.replace("context_length: 16384\n", "context_length: 32768\n", 1)
         content = content.replace("    engine: vllm\n", "    engine: vllm\n    tool_calling: auto\n", 1)
-        content += CLAUDE_GATEWAY_BLOCK
+        content += CLAUDE_GATEWAY_BLOCK.format(listen=listen_addr)
     content = content.replace("min_vram_gb: 24\n", f"min_vram_gb: {vram}\n", 1)
     content = content.replace(f"{indent}name: vast\n", provider_block, 1)
 

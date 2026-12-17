@@ -8,6 +8,7 @@ from rich.text import Text
 from ..core.durations import parse_duration
 from ..core.errors import ConfigError, JambuError
 from ..core.state import to_iso
+from ..gateway import process as gw_process
 from ._common import console, get_context, handle, print_json
 
 
@@ -105,6 +106,15 @@ def destroy_command(
     except JambuError as exc:
         handle(exc)
         return
+    # The gateway followed this machine; with the machine gone, stop it too. Best
+    # effort: a gateway that will not die must never keep the destroy from
+    # finishing (the machine is already down), so its outcome is reported, not raised.
+    try:
+        result["gateway"] = gw_process.stop_gateway(context.config().project_dir)
+    except Exception as exc:  # noqa: BLE001 - cleanup must not block a destroy
+        result["gateway"] = {"stopped": False, "error": str(exc)}
+    if not context.json and result["gateway"].get("stopped"):
+        console.print(Text(f"- stopped gateway (pid {result['gateway'].get('pid')})", style="red"))
     if context.json:
         print_json(result)
 

@@ -1026,7 +1026,7 @@ CLAUDE_GATEWAY_BLOCK = """
   gateway:
     enabled: true
     adapter: anthropic-openai
-    listen: 127.0.0.1:18090
+    listen: {listen}
     # Claude Code asks for reasoning effort "high"; most self-hosted thinking
     # models (Qwen3.x and others) accept xhigh/medium/low and 400 on "high".
     # Map it, and drop any level the model does not list instead of failing.

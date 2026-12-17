@@ -42,6 +42,55 @@ def test_claude_env_uses_served_name_when_set():
     assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:18080"
 
 
+def test_starting_gateway_line_goes_to_stderr_not_stdout(monkeypatch):
+    # `gpu claude -p --output-format stream-json` pipes stdout; any line gpu
+    # writes there before the exec corrupts the JSON stream. It must use stderr.
+    from gpu4agents.cli import claude as cc
+    from gpu4agents.cli import _common  # the shared stdout/stderr Consoles cc uses
+
+    out, err = [], []
+    monkeypatch.setattr(_common.console, "print", lambda *a, **k: out.append(" ".join(str(x) for x in a)))
+    monkeypatch.setattr(_common.err_console, "print", lambda *a, **k: err.append(" ".join(str(x) for x in a)))
+    seq = iter([False, True])  # not listening, then up after we start it
+    monkeypatch.setattr(cc, "_listening", lambda h, p: next(seq))
+    monkeypatch.setattr(cc.subprocess, "Popen", lambda *a, **k: None)
+    monkeypatch.setattr(cc.shutil, "which", lambda name: "/bin/gpu")
+
+    class _Ctx:
+        def config(self):
+            class _C:
+                project_dir = "/tmp/x"
+
+            return _C()
+
+    cc._ensure_gateway(_Ctx(), "127.0.0.1", 18090)
+    assert any("starting gateway" in m for m in err)
+    assert not any("starting gateway" in m for m in out)
+
+
+def test_adapter_mismatch_warning_goes_to_stderr(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+    from gpu4agents.cli import claude as cc
+    from gpu4agents.cli import _common
+    from gpu4agents.cli.main import app
+
+    monkeypatch.chdir(tmp_path)
+    assert CliRunner().invoke(app, ["init", "--model", "org/m", "--engine", "vllm", "--claude"]).exit_code == 0
+    # Break the adapter so the warning fires, and prove it never reaches stdout.
+    gpu_yaml = tmp_path / "gpu.yaml"
+    gpu_yaml.write_text(gpu_yaml.read_text().replace("adapter: anthropic-openai", "adapter: openai"))
+    out, err = [], []
+    monkeypatch.setattr(_common.console, "print", lambda *a, **k: out.append(" ".join(str(x) for x in a)))
+    monkeypatch.setattr(_common.err_console, "print", lambda *a, **k: err.append(" ".join(str(x) for x in a)))
+    monkeypatch.setattr(cc, "_ensure_gateway", lambda *a: None)
+    monkeypatch.setattr(cc.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(cc.os, "execve", lambda path, argv, env: None)
+    result = CliRunner().invoke(app, ["claude"])
+    assert result.exit_code == 0
+    assert any("adapter" in m for m in err)        # the warning went to stderr
+    assert not any("adapter" in m for m in out)    # and stayed off stdout
+
+
 def test_gpu_claude_passes_claude_options_through(tmp_path, monkeypatch):
     # `gpu claude -p "..." --permission-mode acceptEdits` must reach claude untouched.
     from typer.testing import CliRunner

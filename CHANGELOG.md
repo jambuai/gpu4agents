@@ -4,6 +4,17 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-17
+
+### Added
+- **`gpu init --claude` gives each project its own gateway port instead of a fixed `127.0.0.1:18090`.** Two projects on one host both defaulted to 18090, so the second gateway could not bind and `gpu claude` ended up talking to the first project's model. `init --claude` now picks a free loopback port and writes it into that project's `gpu.yaml`, so the port travels with the project and two of them never collide; `--gateway-listen host:port` pins a specific one. A `gpu.yaml` written before this keeps whatever `listen:` it already has.
+- **`gpu gateway stop` ends the gateway `gpu claude` started.** `gpu claude` launches the gateway detached and nothing stopped it, so it outlived the session still pointing at a machine that might be gone. `gateway start` now records its pid in `.gpu/gateway.pid`; `gateway stop` reads it, ends the process (SIGTERM, then SIGKILL if it must), and clears the file. A stale pidfile from a crashed gateway reads as not running and is cleaned up. A gateway installed as a systemd unit is respawned by systemd — `gateway stop` says so and points at `gpu gateway uninstall`.
+- **`gpu gateway status` reports the running gateway's `pid`** (null when none is up), so a host app reads where the gateway is and whether it is running from one `--json` call instead of guessing.
+
+### Fixed
+- **`gpu destroy` stops the project's gateway so it cannot outlive the machine.** The gateway follows the rented machine; once the machine is destroyed, a gateway left running points at nothing. Destroy now stops it and reports the outcome under `gateway` in the `--json` result. It is best effort and runs after the machine is already down: a gateway that will not die never blocks the destroy nor keeps a machine billing, and its failure is reported rather than raised.
+- **`gpu claude` writes its own notices to stderr, so `--output-format stream-json` is not corrupted.** The "starting gateway on ..." line and the adapter-mismatch warning went to stdout before `gpu claude` exec'd Claude Code, which broke a headless `gpu claude -p --input-format stream-json --output-format stream-json` pipe whose stdout is the JSON stream. Both go to stderr now; stdout belongs entirely to the exec'd Claude Code.
+
 ## [0.19.0] - 2026-12-15
 
 ### Fixed

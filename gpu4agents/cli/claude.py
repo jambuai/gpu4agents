@@ -25,7 +25,7 @@ import typer
 
 from ..core.config import RuntimeConfig
 from ..core.errors import JambuError
-from ._common import console, err_console, get_context
+from ._common import err_console, get_context
 
 
 def claude_env(config: RuntimeConfig) -> dict[str, str]:
@@ -70,7 +70,9 @@ def _ensure_gateway(context, host: str, port: int) -> None:
         return
     gpu_bin = shutil.which("gpu") or sys.argv[0]
     project_dir = str(context.config().project_dir)
-    console.print(f"[dim]starting gateway on {host}:{port} ...[/dim]")
+    # stderr, never stdout: `gpu claude -p --output-format stream-json` pipes
+    # stdout straight to Claude Code, and any line here would corrupt the stream.
+    err_console.print(f"[dim]starting gateway on {host}:{port} ...[/dim]")
     subprocess.Popen(
         [gpu_bin, "gateway", "start"],
         cwd=project_dir,
@@ -98,7 +100,8 @@ def claude_command(
         raise typer.Exit(2) from exc
 
     if config.gateway.adapter not in ("anthropic-openai", "anthropic"):
-        context.echo(
+        # stderr, so the warning never lands on a piped stdout (stream-json).
+        err_console.print(
             f"! gateway.adapter is '{config.gateway.adapter}'; Claude Code needs "
             "'anthropic-openai' (OpenAI backend) or 'anthropic' (native)"
         )

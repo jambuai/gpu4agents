@@ -42,6 +42,35 @@ def test_init_writes_gpu_yaml(tmp_path, monkeypatch):
     assert not (tmp_path / "jambu.yaml").exists()
 
 
+def test_init_claude_picks_a_free_loopback_port_not_the_fixed_default(tmp_path, monkeypatch):
+    # Two projects on one host must not both default to 127.0.0.1:18090.
+    monkeypatch.chdir(tmp_path)
+    from gpu4agents.cli import setup as setup_mod
+
+    monkeypatch.setattr(setup_mod.gw_process, "free_loopback_port", lambda: 54321)
+    result = runner.invoke(app, ["init", "--model", "org/m", "--engine", "vllm", "--claude"])
+    assert result.exit_code == 0, result.stdout
+    text = (tmp_path / "gpu.yaml").read_text()
+    assert "listen: 127.0.0.1:54321" in text
+    assert "18090" not in text
+
+
+def test_init_gateway_listen_overrides_the_chosen_port(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(
+        app,
+        ["init", "--model", "org/m", "--engine", "vllm", "--claude", "--gateway-listen", "127.0.0.1:19999"],
+    )
+    assert result.exit_code == 0, result.stdout
+    assert "listen: 127.0.0.1:19999" in (tmp_path / "gpu.yaml").read_text()
+
+
+def test_init_gateway_listen_without_claude_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["init", "--model", "org/m", "--gateway-listen", "127.0.0.1:19999"])
+    assert result.exit_code == 2
+
+
 def test_init_stops_when_the_old_jambu_yaml_is_there(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "jambu.yaml").write_text("gpu_runtime: {}\n")
@@ -139,6 +168,42 @@ def test_stop_without_an_instance_is_a_success(config, monkeypatch):
     result = runner.invoke(app, ["--json", "stop"])
     assert result.exit_code == 0
     assert json.loads(result.stdout)["changed"] is False
+
+
+def test_destroy_stops_the_projects_gateway(config, monkeypatch):
+    import subprocess
+    from gpu4agents.gateway import process as proc
+
+    monkeypatch.chdir(config.project_dir)
+    child = subprocess.Popen(["sleep", "30"])
+    proc.write_pidfile(config.project_dir, child.pid)
+    try:
+        result = runner.invoke(app, ["--json", "destroy", "--yes"])
+        assert result.exit_code == 0, result.stdout
+        payload = json.loads(result.stdout)
+        assert payload["gateway"]["stopped"] is True
+        assert payload["gateway"]["pid"] == child.pid
+        child.wait(timeout=5)
+        assert proc.read_pidfile(config.project_dir) is None
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+def test_destroy_survives_a_gateway_that_wont_die(config, monkeypatch):
+    # A stubborn gateway must not keep a machine billing: destroy goes through,
+    # and the failure is reported in the JSON rather than raised.
+    monkeypatch.chdir(config.project_dir)
+    from gpu4agents.cli import lifecycle
+
+    def _boom(*a, **k):
+        raise RuntimeError("stuck")
+
+    monkeypatch.setattr(lifecycle.gw_process, "stop_gateway", _boom)
+    result = runner.invoke(app, ["--json", "destroy", "--yes"])
+    assert result.exit_code == 0, result.stdout
+    assert "stuck" in json.loads(result.stdout)["gateway"]["error"]
 
 
 def test_run_requires_a_command(config, monkeypatch):
@@ -682,16 +747,20 @@ def test_init_claude_writes_a_project_claude_code_can_use(tmp_path, monkeypatch)
     from gpu4agents.cli.claude import claude_env
 
     monkeypatch.chdir(tmp_path)
+    from gpu4agents.cli import setup as setup_mod
+
+    monkeypatch.setattr(setup_mod.gw_process, "free_loopback_port", lambda: 51515)
     result = runner.invoke(app, ["init", "--model", "org/model", "--engine", "vllm", "--claude"])
     assert result.exit_code == 0, result.stdout
     assert "gpu claude" in result.stdout
     config = load_config(tmp_path / "gpu.yaml")
     assert config.gateway.adapter == "anthropic-openai"
-    assert config.gateway.listen_host_port == ("127.0.0.1", 18090)
+    # a chosen free loopback port, threaded into gpu.yaml (not the old fixed 18090)
+    assert config.gateway.listen_host_port == ("127.0.0.1", 51515)
     assert config.runtime.context_length >= 32768
     assert config.runtime.tool_calling == "auto"
     env = claude_env(config)
-    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:18090"
+    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:51515"
     assert int(env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"]) < config.runtime.context_length
     assert runner.invoke(app, ["validate", "--offline"]).exit_code == 0
 

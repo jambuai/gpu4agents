@@ -1,6 +1,7 @@
 """`gpu gateway`: a managed local endpoint that follows the rented machine.
 
     gpu gateway start        run the gateway in the foreground (what the unit runs)
+    gpu gateway stop         stop the gateway `gpu claude` started (by its pidfile)
     gpu gateway install      install + enable a systemd user service (auto-restart, boot-safe)
     gpu gateway uninstall    remove the service
     gpu gateway status       is it installed / listening, and where is it pointing
@@ -16,6 +17,7 @@ import typer
 
 from ..core.errors import JambuError
 from ..gateway import EndpointSource, GatewayServer, adapter_names, get_adapter
+from ..gateway import process as gw_process
 from ..gateway import service as svc
 from ._common import console, err_console, get_context, print_json
 
@@ -51,7 +53,35 @@ def start_command(ctx: typer.Context) -> None:
     except OSError as exc:
         err_console.print(f"error: cannot bind {host}:{port}: {exc}")
         raise typer.Exit(1) from exc
-    server.serve_forever()
+    # Record our pid so `gpu gateway stop` and `gpu destroy` can end this process.
+    project_dir = context.config().project_dir
+    gw_process.write_pidfile(project_dir)
+    try:
+        server.serve_forever()
+    finally:
+        gw_process.clear_pidfile(project_dir)
+
+
+@gateway_app.command("stop")
+def stop_command(ctx: typer.Context) -> None:
+    """Stop this project's running gateway (the one `gpu claude` started)."""
+    context = get_context(ctx)
+    project_dir = context.config().project_dir
+    result = gw_process.stop_gateway(project_dir)
+    if svc.is_installed(project_dir) and result.get("was_running"):
+        # A systemd unit would respawn it; say so instead of leaving them puzzled.
+        result["note"] = "a systemd unit is installed and may restart it; `gpu gateway uninstall` to stop for good"
+    if context.json:
+        print_json(result)
+        return
+    if not result["was_running"]:
+        console.print("= no gateway was running")
+    elif result["stopped"]:
+        console.print(f"[red]-[/red] stopped gateway (pid {result['pid']})")
+    else:
+        console.print(f"! could not stop gateway (pid {result['pid']}): {result.get('error', 'still running')}")
+    if result.get("note"):
+        console.print(f"  [dim]{result['note']}[/dim]")
 
 
 @gateway_app.command("install")
@@ -112,6 +142,7 @@ def status_command(ctx: typer.Context) -> None:
     payload = {
         "adapter": cfg.adapter,
         "listen": f"{host}:{port}",
+        "pid": gw_process.running_pid(project_dir),
         "installed": svc.is_installed(project_dir),
         "listening": listening,
         "upstream_endpoint": upstream,
@@ -122,6 +153,7 @@ def status_command(ctx: typer.Context) -> None:
         return
     console.print(f"adapter      {payload['adapter']}")
     console.print(f"listen       http://{host}:{port}")
+    console.print(f"pid          {payload['pid'] if payload['pid'] is not None else '(not running)'}")
     console.print(f"installed    {payload['installed']}")
     console.print(f"listening    {payload['listening']}")
     console.print(f"upstream     {upstream or '(none - run gpu setup)'}")
