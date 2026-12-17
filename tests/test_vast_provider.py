@@ -152,6 +152,22 @@ def test_a_bad_key_is_a_normalized_error(provider):
 
 
 @respx.mock
+def test_vast_account_id_from_current_user(provider):
+    route = respx.get(f"{API_BASE}/users/current/").mock(
+        return_value=httpx.Response(200, json={"id": 440774, "email": "x@y.z"})
+    )
+    assert provider.account_id() == "440774"
+    assert provider.account_id() == "440774"  # cached
+    assert route.call_count == 1  # not re-requested
+
+
+@respx.mock
+def test_vast_account_id_is_none_on_error(provider):
+    respx.get(f"{API_BASE}/users/current/").mock(return_value=httpx.Response(401))
+    assert provider.account_id() is None
+
+
+@respx.mock
 def test_status_reports_destroyed_when_the_instance_is_gone(provider):
     respx.get(f"{API_BASE}/instances/19384723/").mock(return_value=httpx.Response(404))
     respx.get(f"{API_BASE}/instances/").mock(

@@ -157,6 +157,12 @@ class LambdaProvider(GPUProvider):
             raise ConfigError(str(exc)) from exc
         self._client: Optional[LambdaClient] = None
 
+    def account_id(self) -> Optional[str]:
+        # live-unverified: Lambda Cloud's public API exposes no account/me
+        # endpoint with a stable id, so there is no fingerprint to report. The
+        # account mismatch guard degrades to its default (no check) for Lambda.
+        return None
+
     @classmethod
     def verify_credentials(cls, values: dict[str, str]) -> dict[str, Any]:
         client = LambdaClient(values[API_KEY_ENV])

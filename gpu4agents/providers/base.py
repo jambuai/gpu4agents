@@ -161,5 +161,12 @@ class GPUProvider(ABC):
     def is_configured(self) -> bool:
         return all(self.credential_status().values()) if self.required_credentials else True
 
+    def account_id(self) -> Optional[str]:
+        """A stable identifier for the account this provider's key belongs to, or
+        ``None`` when the provider cannot report one. Used as a fingerprint so a
+        lifecycle command run with the wrong account's key is caught rather than
+        marking a still-billing machine destroyed. Stable across key rotation."""
+        return None
+
     def __repr__(self) -> str:  # pragma: no cover - debug helper
         return f"<{type(self).__name__} name={self.name!r}>"

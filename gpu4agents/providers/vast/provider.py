@@ -110,6 +110,9 @@ def provider_destroy(ctx):
 '''
 
 
+_UNSET = object()  # "account_id not resolved yet", distinct from a resolved None
+
+
 class VastProvider(GPUProvider):
     name = "vast"
     display_name = "Vast.ai"
@@ -151,6 +154,16 @@ class VastProvider(GPUProvider):
         super().__init__(config, credentials)
         self.options = VastOptions.from_mapping(config.provider.options)
         self._client: Optional[VastClient] = None
+        self._account_id: Any = _UNSET
+
+    def account_id(self) -> Optional[str]:
+        if self._account_id is _UNSET:
+            try:
+                uid = self.client.whoami().get("id")
+            except ProviderError:
+                uid = None
+            self._account_id = str(uid) if uid is not None else None
+        return self._account_id
 
     @classmethod
     def verify_credentials(cls, values: dict[str, str]) -> dict[str, Any]:

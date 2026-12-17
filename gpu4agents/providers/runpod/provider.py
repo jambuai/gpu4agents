@@ -112,6 +112,9 @@ def provider_destroy(ctx):
 '''
 
 
+_RUNPOD_UNSET = object()  # "account_id not resolved yet", distinct from a resolved None
+
+
 class RunpodProvider(GPUProvider):
     name = "runpod"
     display_name = "RunPod"
@@ -153,6 +156,15 @@ class RunpodProvider(GPUProvider):
                 **{**type(self).capabilities.__dict__, "persistent_disk": True, "stop_eliminates_billing": False}
             )
         self._client: Optional[RunpodClient] = None
+        self._account_id: Any = _RUNPOD_UNSET
+
+    def account_id(self) -> Optional[str]:
+        if self._account_id is _RUNPOD_UNSET:
+            try:
+                self._account_id = self.client.account_id()
+            except ProviderError:
+                self._account_id = None
+        return self._account_id
 
     @classmethod
     def verify_credentials(cls, values: dict[str, str]) -> dict[str, Any]:

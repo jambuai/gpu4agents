@@ -101,6 +101,21 @@ class RunpodClient(JsonClient):
         except (TypeError, ValueError):
             return None
 
+    def account_id(self) -> Optional[str]:
+        """RunPod account id from GraphQL ``myself { id }``. live-unverified:
+        written from the docs; no RunPod account is connected to test it here."""
+        response = self.send(
+            "POST",
+            self.graphql_url,
+            json_body={"query": "query { myself { id } }"},
+            params={"api_key": self.api_key},
+        )
+        data = self.body(response)
+        if not isinstance(data, dict) or response.status_code >= 400:
+            return None
+        uid = ((data.get("data") or {}).get("myself") or {}).get("id")
+        return str(uid) if uid is not None else None
+
     # -- catalog ------------------------------------------------------------
 
     def gpu_types(self, count: int, cloud: str, min_cuda: Optional[str] = None) -> list[dict]:
