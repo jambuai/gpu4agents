@@ -167,6 +167,8 @@ On macOS it writes `~/Library/LaunchAgents/ai.jambu.gpu-sweep.plist` instead, wi
 
 Neither a user unit nor a LaunchAgent inherits your shell's environment. `--install-timer` therefore refuses unless the provider key is in a file: the project `.env` or `~/.gpu/credentials`. A key that is only exported in your shell is not enough. A user timer needs no root, but it stops at logout unless lingering is on (`loginctl enable-linger $USER`).
 
+Set `GPU_CREDENTIALS=env-only` to turn the file fallback off: in that mode a key is read from the environment and nowhere else, so a missing key fails (exit 5) instead of being filled in from a project `.env` or `~/.gpu/credentials`. Use it on a host that supplies each account's key per call and must never fall back to a file.
+
 ```bash
 gpu sweep --uninstall-timer
 systemctl --user disable --now jambu-gpu-sweep.timer

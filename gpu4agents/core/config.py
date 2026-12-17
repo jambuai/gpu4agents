@@ -287,8 +287,6 @@ class WatchdogConfig(_Base):
     enabled: bool = True
     port: int = 8777
     interval: str = "60s"
-    # Env var holding the credential the watchdog uses to stop/destroy itself.
-    credential_env: Optional[str] = None
 
     _v_interval = _duration("interval")
 

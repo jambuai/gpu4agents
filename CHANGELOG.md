@@ -4,6 +4,20 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-17
+
+### Added
+- **`GPU_CREDENTIALS=env-only` resolves credentials from the environment only.** By default a key is looked up in the environment, then a project `.env`, then `~/.gpu/credentials`. On a host that runs several provider accounts and passes each key per call, that silent file fallback can let a stray `.env` stand in for a key that should have been supplied. In env-only mode no file is read: a missing key fails (exit 5) instead of being quietly filled in. Default behavior is unchanged.
+- **An account fingerprint guards `status`, `stop` and `destroy` (exit 13).** `gpu setup` now records the provider account that created a machine (its account id). Before a lifecycle command acts, it checks the current key's account against that record; on a mismatch it raises `account mismatch` (exit 13) instead of marking a machine that may still be billing on the other account as destroyed. This matters because a provider answers "no such instance" to a key from a different account exactly as it does for a destroyed one (confirmed against Vast.ai: a foreign instance id returns `200 {"instances": null}`, never a 404). When a provider cannot report an account id (Lambda), or the ids match (a key rotation keeps the same account), the check stays out of the way.
+
+### Changed
+- **`gpu claude` refuses a gateway it does not recognize.** The gateway now says what it is on `HEAD /` (`X-Gpu4agents-Gateway: multiplex` for a >=0.22 multiplexer, `single` for a legacy single-project daemon). A pre-0.22 daemon left running on the port routes every request to one project's machine, so `gpu claude` would have served this project from another project's GPU. It now restarts a stale daemon that is its own, and refuses a foreign one (exit 12) rather than route blind; `gpu gateway status` reports the kind.
+- **The provider key no longer reaches the `claude` child or the gateway daemon.** Neither does any provider work — the gateway forwards to an already-resolved endpoint — so `VAST_API_KEY`/`RUNPOD_API_KEY`/`LAMBDA_API_KEY` (and `__profile` variants) are stripped from the environment both are given. On a multi-account host a leaked key is a leaked account.
+- **`gpu sweep` leaves another account's machines alone.** A machine whose recorded account does not match the key the sweep resolved is reported as `account_mismatch` and never acted on. A host that passes keys per call should know a file-key sweep timer only reconciles the account its file key resolves to; the docs now say so.
+
+### Removed
+- **Dead `lifecycle.watchdog.credential_env` config field.** It was declared but never read; the on-instance watchdog takes its self-destroy credential from the key injected at setup (the renting account's), so removing the field changes nothing.
+
 ## [0.21.0] - 2026-12-17
 
 ### Changed
