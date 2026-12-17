@@ -4,6 +4,20 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-17
+
+### Added
+- **`gpu forget <dir>` unregisters a project from the account registry.** `gpu ls` and `gpu sweep` read `~/.gpu/projects.json` to tell a tracked machine from an orphan; until now only `gpu setup` wrote to it and nothing removed an entry, so a destroyed or deleted project lingered there. `gpu forget` takes one or more project directories (or `gpu.yaml` paths) and drops them, resolving the path even when the directory is gone. `--gone` prunes every registered project whose `gpu.yaml` no longer exists in one shot. A project whose machine is still live is refused unless `--force`, because forgetting it turns the machine into an orphan the sweep then stops and destroys on its own policy.
+
+### Changed
+- **`gpu gateway install` and `gpu gateway uninstall` remove legacy per-project gateway units.** The 0.20-era model wrote one `jambu-gpu-gateway-<slug>.service` per project, each `Restart=always` running `gateway start`. Left behind after the move to one per-user multiplexer, a stray one would bind `127.0.0.1:18090` and fight the real daemon. Both commands now delete every `jambu-gpu-gateway-<slug>.service` (and its enable symlinks), leaving the single `jambu-gpu-gateway.service` in place, and report what they removed.
+
+### Fixed
+- **The gateway's 503 error body was not valid JSON.** It was built with an f-string and `{message!r}`; `repr` emits single-quoted strings, which JSON rejects, so a reason without a single quote (for example ``no endpoint; run `gpu setup` first``) came back unparseable — and the client (Claude Code) parses this body when an endpoint dies mid-run. It is now built with `json.dumps`, covered by a test that a 503 body parses even when the reason contains backticks.
+
+### Documentation
+- The `gateway/service.py` docstring and `docs/RUNBOOK.md` described the retired per-project gateway unit and a per-project `gateway.listen`. Both now describe the one-per-user multiplexer and setting the port with `gpu gateway start --listen`.
+
 ## [0.23.0] - 2026-12-17
 
 ### Fixed

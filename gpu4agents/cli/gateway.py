@@ -143,6 +143,8 @@ def install_command(ctx: typer.Context) -> None:
         print_json(info)
         return
     console.print(f"[green]+[/green] wrote {info['file']}")
+    for path in info.get("removed_legacy") or []:
+        console.print(f"[red]-[/red] removed legacy per-project unit {path}")
     console.print("Enable it with:")
     console.print(f"  [cyan]{info['enable']}[/cyan]")
 

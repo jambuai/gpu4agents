@@ -473,3 +473,51 @@ def test_e2e_anthropic_over_openai_streaming():
     finally:
         server.stop()
         up.shutdown()
+
+
+# --- 0.24.0: gateway install/uninstall clean up legacy per-project units ----
+
+def test_legacy_per_project_units_are_detected_but_not_the_current_unit(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    d = svc.unit_dir()
+    d.mkdir(parents=True)
+    legacy_a = d / f"{svc.PREFIX}-proj-a-1234abcd.service"
+    legacy_b = d / f"{svc.PREFIX}-proj-b-5678efgh.service"
+    current = d / f"{svc.PREFIX}.service"
+    for p in (legacy_a, legacy_b, current):
+        p.write_text("x")
+    assert set(svc.legacy_unit_files()) == {legacy_a, legacy_b}  # the per-user unit is excluded
+
+
+def test_remove_legacy_units_deletes_units_and_enable_symlinks(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    d = svc.unit_dir()
+    d.mkdir(parents=True)
+    legacy = d / f"{svc.PREFIX}-old-0000beef.service"
+    legacy.write_text("x")
+    current = d / f"{svc.PREFIX}.service"
+    current.write_text("x")
+    wants = d / "default.target.wants"
+    wants.mkdir()
+    (wants / legacy.name).symlink_to(legacy)
+
+    removed = svc.remove_legacy_units()
+
+    assert not legacy.exists()
+    assert not (wants / legacy.name).exists()  # enable symlink gone too
+    assert current.exists()                    # the per-user unit is untouched
+    assert str(legacy) in removed and str(wants / legacy.name) in removed
+
+
+def test_install_service_removes_legacy_units(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    d = svc.unit_dir()
+    d.mkdir(parents=True)
+    legacy = d / f"{svc.PREFIX}-stale-dead0000.service"
+    legacy.write_text("x")
+
+    info = svc.install_service(python="/usr/bin/python3")
+
+    assert str(legacy) in info["removed_legacy"]
+    assert not legacy.exists()
+    assert (d / f"{svc.PREFIX}.service").exists()  # the new per-user unit was written

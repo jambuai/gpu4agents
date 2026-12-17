@@ -806,3 +806,73 @@ def test_render_endpoints_smoke():
             ]
         }
     )
+
+
+# --- 0.24.0: `gpu forget` unregisters projects from the account registry -----
+
+def _reg():
+    from gpu4agents.core.sweep import ProjectRegistry
+    return ProjectRegistry()
+
+
+def test_forget_unregisters_a_project_by_directory(tmp_path):
+    a = tmp_path / "proj-a"
+    a.mkdir()
+    (a / "gpu.yaml").write_text("x")
+    b = tmp_path / "proj-b"
+    b.mkdir()
+    (b / "gpu.yaml").write_text("x")
+    _reg().register(a / "gpu.yaml")
+    _reg().register(b / "gpu.yaml")
+
+    result = runner.invoke(app, ["--json", "forget", str(a)])
+    assert result.exit_code == 0
+    out = json.loads(result.stdout)
+    assert str((a / "gpu.yaml").resolve()) in out["forgotten"]
+
+    remaining = _reg().paths()
+    assert (a / "gpu.yaml").resolve() not in remaining
+    assert (b / "gpu.yaml").resolve() in remaining  # the other project is untouched
+
+
+def test_forget_gone_prunes_entries_whose_config_is_missing(tmp_path):
+    live = tmp_path / "live"
+    live.mkdir()
+    (live / "gpu.yaml").write_text("x")
+    _reg().register(live / "gpu.yaml")
+    _reg().register(tmp_path / "ghost" / "gpu.yaml")  # never on disk
+
+    out = json.loads(runner.invoke(app, ["--json", "forget", "--gone"]).stdout)
+    assert str((tmp_path / "ghost" / "gpu.yaml").resolve()) in out["forgotten"]
+
+    remaining = _reg().paths()
+    assert (live / "gpu.yaml").resolve() in remaining            # exists -> kept
+    assert (tmp_path / "ghost" / "gpu.yaml").resolve() not in remaining
+
+
+def test_forget_refuses_a_project_with_a_live_machine_unless_forced(tmp_path):
+    from gpu4agents.core.paths import project_state_dir
+    from gpu4agents.core.state import RuntimeState, StateStore
+
+    proj = tmp_path / "live-proj"
+    proj.mkdir()
+    (proj / "gpu.yaml").write_text("x")
+    _reg().register(proj / "gpu.yaml")
+    StateStore(project_state_dir(proj)).save(
+        RuntimeState(provider="fake", instance_id="i-1", state="ready")
+    )
+
+    out = json.loads(runner.invoke(app, ["--json", "forget", str(proj)]).stdout)
+    assert out["forgotten"] == []
+    assert str((proj / "gpu.yaml").resolve()) in out["skipped_live"]
+    assert (proj / "gpu.yaml").resolve() in _reg().paths()  # still registered
+
+    out2 = json.loads(runner.invoke(app, ["--json", "forget", "--force", str(proj)]).stdout)
+    assert str((proj / "gpu.yaml").resolve()) in out2["forgotten"]
+    assert (proj / "gpu.yaml").resolve() not in _reg().paths()
+
+
+def test_forget_reports_a_directory_that_is_not_registered(tmp_path):
+    out = json.loads(runner.invoke(app, ["--json", "forget", str(tmp_path / "nope")]).stdout)
+    assert out["forgotten"] == []
+    assert str(tmp_path / "nope") in out["not_registered"]

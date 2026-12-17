@@ -132,6 +132,87 @@ def ls_command(
     console.print(table)
 
 
+def _registered_matches(registered: list[Path], arg: Path) -> list[Path]:
+    """Registered config paths this argument refers to: the exact gpu.yaml, or
+    any registered config whose directory is this one. Resolves even if the path
+    no longer exists, so a deleted project can still be named by its directory."""
+    target = arg.expanduser().resolve()
+    return [p for p in registered if p == target or p.parent == target]
+
+
+def forget_command(
+    ctx: typer.Context,
+    dirs: Optional[list[Path]] = typer.Argument(
+        None, help="Project directories (or gpu.yaml paths) to unregister."
+    ),
+    gone: bool = typer.Option(
+        False, "--gone", help="Also unregister every project whose gpu.yaml no longer exists."
+    ),
+    force: bool = typer.Option(
+        False, "--force", help="Unregister even when the project still has a live machine."
+    ),
+) -> None:
+    """Drop projects from the account registry (``~/.gpu/projects.json``).
+
+    `gpu ls` and `gpu sweep` read this registry to tell a tracked machine from
+    an orphan. A destroyed project left here is only noise; prune stale entries
+    whose gpu.yaml is gone with --gone. A project whose machine is still live is
+    refused unless --force, because forgetting it turns the machine into an
+    orphan the sweep will later stop and destroy on its own policy.
+    """
+    context = get_context(ctx)
+    registry = sweep_mod.ProjectRegistry()
+    registered = registry.paths()
+
+    selected: list[Path] = []
+    not_registered: list[str] = []
+    for d in dirs or []:
+        matches = _registered_matches(registered, Path(d))
+        if matches:
+            selected.extend(matches)
+        else:
+            not_registered.append(str(Path(d)))
+    if gone:
+        selected.extend(p for p in registered if not p.exists())
+
+    seen: set[Path] = set()
+    to_remove: list[Path] = []
+    skipped_live: list[str] = []
+    for cfg in selected:
+        if cfg in seen:
+            continue
+        seen.add(cfg)
+        state = sweep_mod._state_beside(cfg)
+        if not force and state is not None and state.has_instance():
+            skipped_live.append(str(cfg))
+        else:
+            to_remove.append(cfg)
+
+    registry.remove(to_remove)
+
+    result = {
+        "forgotten": [str(p) for p in to_remove],
+        "skipped_live": skipped_live,
+        "not_registered": not_registered,
+    }
+    if context.json:
+        print_json(result)
+        return
+    for path in result["forgotten"]:
+        console.print(Text(f"- forgot {path}", style="red"))
+    for path in skipped_live:
+        console.print(
+            Text(
+                f"! {path}: still has a live machine; stop or destroy it, or re-run with --force",
+                style="yellow",
+            )
+        )
+    for path in not_registered:
+        console.print(Text(f"= {path}: not in the registry", style="dim"))
+    if not result["forgotten"] and not skipped_live and not not_registered:
+        console.print(Text("= nothing to forget", style="dim"))
+
+
 def _seconds(flag: Optional[str], name: str) -> Optional[float]:
     try:
         return parse_duration(flag)

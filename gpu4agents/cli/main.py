@@ -97,6 +97,7 @@ app.command("adopt")(lifecycle.adopt_command)
 app.command("login")(account.login_command)
 app.command("ls")(account.ls_command)
 app.command("sweep")(account.sweep_command)
+app.command("forget")(account.forget_command)
 app.command(
     "claude",
     context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "help_option_names": []},

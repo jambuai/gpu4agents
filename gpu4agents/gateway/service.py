@@ -91,6 +91,33 @@ def render_unit(*, python: str, gpu_home: Optional[str] = None) -> str:
     return "\n".join(lines)
 
 
+def legacy_unit_files() -> list[Path]:
+    """0.20-era per-project gateway units (``jambu-gpu-gateway-<slug>.service``).
+    The current daemon unit is ``jambu-gpu-gateway.service`` with no slug suffix;
+    the required ``-`` after the prefix in the glob excludes it."""
+    directory = unit_dir()
+    if not directory.is_dir():
+        return []
+    current = f"{PREFIX}.service"
+    return sorted(p for p in directory.glob(f"{PREFIX}-*.service") if p.name != current)
+
+
+def remove_legacy_units() -> list[str]:
+    """Delete legacy per-project gateway units and any enable symlinks to them.
+    Each carries ``Restart=always`` running ``gateway start``, so a stray one
+    would bind the port and fight the single per-user daemon. Returns the paths
+    removed (symlinks first, then the unit files)."""
+    directory = unit_dir()
+    removed: list[str] = []
+    for path in legacy_unit_files():
+        for link in directory.glob(f"*.wants/{path.name}"):
+            link.unlink(missing_ok=True)
+            removed.append(str(link))
+        path.unlink(missing_ok=True)
+        removed.append(str(path))
+    return removed
+
+
 def _is_linux() -> bool:
     return sys.platform.startswith("linux")
 
@@ -104,11 +131,13 @@ def install_service(python: Optional[str] = None) -> dict:
     path = unit_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render_unit(python=python, gpu_home=gpu_home))
+    removed_legacy = remove_legacy_units()
     name = unit_name()
     return {
         "scheduler": "systemd",
         "unit": name,
         "file": str(path),
+        "removed_legacy": removed_legacy,
         # enable-linger so it runs without an active login (survives reboot).
         "enable": (
             f"loginctl enable-linger $(whoami); "
@@ -124,6 +153,7 @@ def uninstall_service() -> dict:
     if path.exists():
         path.unlink()
         removed.append(str(path))
+    removed += remove_legacy_units()
     return {
         "removed": removed,
         "unit": name,
