@@ -171,6 +171,36 @@ def test_tracked_instances_are_left_entirely_to_their_project(fake, jambu_home):
     assert json.loads((jambu_home / "sweep.json").read_text())["stopped"] == {}
 
 
+def test_sweep_reports_a_machine_from_another_account_without_failing(write_config, tmp_path):
+    # A project set up under account A, swept with account B's file key: the
+    # machine must be left alone (tracked) and reported as another account's,
+    # not as a generic guard failure.
+    from gpu4agents.core.errors import AccountMismatchError
+    from gpu4agents.core.state import RuntimeState
+
+    write_config()
+    path = tmp_path / "gpu.yaml"
+
+    class _Engine:
+        def __init__(self):
+            self.provider = type("P", (), {"name": "vast"})()
+            self.store = type(
+                "S", (), {"load": lambda s: RuntimeState(
+                    provider="vast", instance_id="i-A", provider_account_id="A")}
+            )()
+
+        def guard_tick(self, apply):
+            raise AccountMismatchError("vast account A, current key is account B")
+
+    results, tracked = sweep_mod.guard_projects(
+        [path], make_engine=lambda c: _Engine(), apply=False
+    )
+    guard = results[0]
+    assert ("vast", "i-A") in tracked   # left entirely alone, not an orphan
+    assert guard.account_mismatch       # reported distinctly
+    assert guard.error is None          # and not as a scary failure
+
+
 def test_non_jambu_instances_are_never_touched(fake):
     add(fake, "theirs", InstanceState.READY, 100 * HOUR, label="someone-elses-job")
     add(fake, "unlabelled", InstanceState.STOPPED, 100 * HOUR, label="")

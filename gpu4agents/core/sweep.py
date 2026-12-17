@@ -32,7 +32,7 @@ from . import events as ev
 from . import policy
 from .config import load_config
 from .paths import gpu_home, project_state_dir
-from .errors import JambuError, ProviderError
+from .errors import AccountMismatchError, JambuError, ProviderError
 from .events import EventLog
 from .models import Instance, InstanceState, is_jambu_label
 from .state import RuntimeState, StateStore, from_iso, to_iso, utc_now
@@ -187,6 +187,7 @@ class ProjectGuard:
     error: Optional[str] = None
     slot: Optional[str] = None  # set for a queue-mode pool machine
     mode: Optional[str] = None  # pool machines: guard | report_only | past_due_only
+    account_mismatch: Optional[str] = None  # set when swept with another account's key
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -197,6 +198,7 @@ class ProjectGuard:
             "instance_id": self.instance_id,
             "decision": self.decision,
             "error": self.error,
+            "account_mismatch": self.account_mismatch,
         }
 
 
@@ -361,6 +363,13 @@ def guard_projects(
             if after.instance_id:
                 guard.instance_id = after.instance_id
                 tracked.add((guard.provider, after.instance_id))
+        except AccountMismatchError as exc:
+            # Swept with another account's key: the machine (already tracked
+            # above) belongs to a different account, so leave it entirely alone
+            # and report it as such, not as a failure.
+            guard.account_mismatch = str(exc)
+            say(f"= {path}: another account's machine, left alone ({exc})")
+            continue
         except JambuError as exc:
             guard.error = str(exc)
             say(f"! {path}: guard failed: {exc}")

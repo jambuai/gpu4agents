@@ -139,6 +139,8 @@ Vast.ai instances
 
 An instance whose project exists but could not be guarded this run (the config no longer parses, another `gpu` command holds the lock, an API error) still counts as tracked: the sweep reports the error and exits 1, but never treats that instance as an orphan.
 
+**Multiple accounts on one host.** A sweep (and its installed timer) reconciles each project with the key that resolves for it, and reconciles the provider account that one key belongs to. A project set up under a different account is left entirely alone and reported as `account_mismatch`, never acted on — the fingerprint recorded at `gpu setup` (the account id) is compared to the key's account first. So if you run several accounts on one host and pass each key per call, know that the file-key timer only ever cleans the account its file key resolves to; install a timer per account, or sweep each account by hand with its key.
+
 It is a dry run until you pass `--apply`:
 
 ```
