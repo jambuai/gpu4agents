@@ -67,6 +67,14 @@ class RuntimeStartupError(JambuError):
     exit_code = 11
 
 
+class AccountMismatchError(JambuError):
+    """A lifecycle command ran with a key that belongs to a different provider
+    account than the one that created this machine. Refusing to act keeps a
+    machine still billing on the other account from being marked destroyed here."""
+
+    exit_code = 13
+
+
 class HealthTimeout(RuntimeStartupError):
     """The model server never passed its health check before the startup
     timeout elapsed, and nothing aborted the wait early: the process was still

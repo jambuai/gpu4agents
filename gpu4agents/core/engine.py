@@ -29,6 +29,7 @@ from .config import RuntimeConfig
 from .credentials import CredentialResolver
 from .durations import format_duration
 from .errors import (
+    AccountMismatchError,
     BudgetExceededError,
     CapacityUnavailableError,
     ConfigError,
@@ -387,6 +388,31 @@ class Engine:
                 return reconciled
         return self._reconcile(state)
 
+    def _safe_account_id(self) -> Optional[str]:
+        """The current key's provider account id, or None if it can't be read.
+        Never raises: an unreadable account must not block a lifecycle command
+        nor fabricate a mismatch."""
+        try:
+            return self.provider.account_id()
+        except Exception:  # noqa: BLE001 - a blip is "unknown", not a mismatch
+            return None
+
+    def _assert_account(self, state: RuntimeState) -> None:
+        """Refuse to act when this machine was created under a different provider
+        account than the current key's. Silent when either id is unknown (so it
+        degrades to the pre-0.22 behavior) or when they match (a key rotation
+        keeps the same account id)."""
+        recorded = getattr(state, "provider_account_id", None)
+        if not recorded:
+            return
+        live = self._safe_account_id()
+        if live and live != recorded:
+            raise AccountMismatchError(
+                f"this machine was created under {self.provider.name} account {recorded}, "
+                f"but the current key is account {live}. Refusing to touch it: it may still "
+                "be billing on the other account. Use that account's key, or check `gpu ls` there."
+            )
+
     def _reconcile(self, state: RuntimeState) -> RuntimeState:
         self.watchdog_read = False
         self.provider_error = None
@@ -394,6 +420,7 @@ class Engine:
             state.state = InstanceState.DESTROYED.value
             return state
 
+        self._assert_account(state)
         instance = state.instance or Instance(id=state.instance_id, provider=self.provider.name)
         try:
             status = self.provider.status(instance)
@@ -999,6 +1026,7 @@ class Engine:
         state.instance_id = instance.id
         state.instance = instance
         state.fingerprint = fingerprint
+        state.provider_account_id = self._safe_account_id()
         state.model_id = cfg.model.id
         state.api_key = api_key
         state.created_at = instance.created_at or utc_now()

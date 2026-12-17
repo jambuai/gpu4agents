@@ -18,6 +18,14 @@ def test_empty_state_is_not_an_error(store):
     assert store.load().instance_id is None
 
 
+def test_round_trips_provider_account_id(store):
+    state = RuntimeState(provider="vast", instance_id="i1", provider_account_id="440774")
+    store.save(state)
+    assert store.load().provider_account_id == "440774"
+    # a state saved before 0.22.0 has no such field: it reads back as None
+    assert RuntimeState.from_dict({"provider": "vast"}).provider_account_id is None
+
+
 def test_round_trip_preserves_everything(store):
     state = RuntimeState(
         provider="vast",

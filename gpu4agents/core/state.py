@@ -124,6 +124,11 @@ class RuntimeState:
     provider: str = ""
     instance_id: Optional[str] = None
     fingerprint: Optional[str] = None
+    # The provider account that created this machine (account fingerprint), so a
+    # command run with another account's key is caught rather than marking a
+    # still-billing machine destroyed. None for pre-0.22 state or providers that
+    # cannot report one.
+    provider_account_id: Optional[str] = None
     state: str = InstanceState.DESTROYED.value
     created_at: Optional[float] = None
     last_activity: Optional[float] = None
@@ -269,6 +274,7 @@ class RuntimeState:
             "provider": self.provider,
             "instance_id": self.instance_id,
             "fingerprint": self.fingerprint,
+            "provider_account_id": self.provider_account_id,
             "state": self.state,
             "created_at": to_iso(self.created_at),
             "last_activity": to_iso(self.last_activity),
@@ -298,6 +304,7 @@ class RuntimeState:
             provider=data.get("provider", ""),
             instance_id=data.get("instance_id"),
             fingerprint=data.get("fingerprint"),
+            provider_account_id=data.get("provider_account_id"),
             state=data.get("state", InstanceState.DESTROYED.value),
             created_at=from_iso(data.get("created_at")),
             last_activity=from_iso(data.get("last_activity")),

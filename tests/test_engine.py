@@ -7,7 +7,13 @@ from fakes import FakeProvider
 
 from gpu4agents.core.credentials import CredentialResolver
 from gpu4agents.core.engine import Engine
-from gpu4agents.core.errors import BudgetExceededError, ConfigError, ProvisioningError
+from gpu4agents.core.errors import (
+    AccountMismatchError,
+    BudgetExceededError,
+    ConfigError,
+    ProviderError,
+    ProvisioningError,
+)
 from gpu4agents.core.models import InstanceState
 from gpu4agents.core.state import utc_now
 
@@ -96,6 +102,57 @@ def test_reconciliation_marks_orphaned_workloads_failed(engine):
 
     engine.reconcile()
     assert engine.store.load().workloads["w1"].state == "failed"
+
+
+# -- account fingerprint guard (B): don't mark another account's machine gone --
+
+
+def _gone_with_recorded_account(engine, recorded="A"):
+    """Set up: a provisioned machine that now reads as gone to the provider,
+    with its account fingerprint recorded in state."""
+    state = engine.setup(wait=False)
+    engine.provider.instances.pop(state.instance_id, None)  # looks gone
+    with engine.store.transaction() as s:
+        s.provider_account_id = recorded
+    return state
+
+
+def test_reconcile_raises_on_account_mismatch(engine):
+    _gone_with_recorded_account(engine, "A")
+    engine.provider.account_id = lambda: "B"  # the current key is another account
+    with pytest.raises(AccountMismatchError) as ei:
+        engine.reconcile()
+    assert ei.value.exit_code == 13
+    assert engine.store.load().state != InstanceState.DESTROYED.value  # not rewritten
+
+
+def test_reconcile_destroys_when_account_matches(engine):
+    # Same account (a key rotation keeps the account id): the missing machine is
+    # genuinely gone, so reconcile marks it DESTROYED as before.
+    _gone_with_recorded_account(engine, "A")
+    engine.provider.account_id = lambda: "A"
+    engine.reconcile()
+    assert engine.store.load().state == InstanceState.DESTROYED.value
+
+
+def test_reconcile_destroys_when_account_id_unknown(engine):
+    # The provider cannot report an id: degrade to the pre-0.22 behavior.
+    _gone_with_recorded_account(engine, "A")
+    engine.provider.account_id = lambda: None
+    engine.reconcile()
+    assert engine.store.load().state == InstanceState.DESTROYED.value
+
+
+def test_assert_account_ignores_transient_error(engine):
+    # A provider blip must not fabricate a mismatch.
+    _gone_with_recorded_account(engine, "A")
+
+    def boom():
+        raise ProviderError("blip")
+
+    engine.provider.account_id = boom
+    engine.reconcile()  # no raise
+    assert engine.store.load().state == InstanceState.DESTROYED.value
 
 
 # -- failure cleanup (spec criterion 4) --------------------------------------
