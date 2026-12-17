@@ -24,6 +24,7 @@ import typer
 from ..core.config import GatewayConfig, load_config
 from ..core.engine import Engine
 from ..core.errors import JambuError
+from ..core.provider_keys import provider_key_names
 from ..core.sweep import ProjectRegistry
 from ..gateway import EndpointSource, GatewayServer, ProjectRouter, adapter_names, get_adapter
 from ..gateway import process as gw_process
@@ -82,6 +83,13 @@ def start_command(
 ) -> None:
     """Run the gateway daemon in the foreground (blocks). This is what the service runs."""
     context = get_context(ctx)
+    # The daemon forwards to an already-resolved endpoint (a pure state read); it
+    # needs no provider key. Drop any from this long-lived process's environment.
+    import os as _os
+    _keys = provider_key_names()
+    for _name in list(_os.environ):
+        if _name in _keys or any(_name.startswith(f"{_k}__") for _k in _keys):
+            _os.environ.pop(_name, None)
     try:
         if listen:
             gw_process.set_user_listen(listen)

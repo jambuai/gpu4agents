@@ -144,6 +144,43 @@ def test_adapter_mismatch_warning_goes_to_stderr(tmp_path, monkeypatch):
     assert not any("adapter" in m for m in out)    # and stayed off stdout
 
 
+def test_scrub_removes_provider_keys_and_profile_variants():
+    from gpu4agents.core.provider_keys import scrub_provider_keys
+
+    env = {
+        "VAST_API_KEY": "v", "VAST_API_KEY__staging": "v2",
+        "RUNPOD_API_KEY": "r", "LAMBDA_API_KEY": "l",
+        "PATH": "/bin", "HF_TOKEN": "hf", "ANTHROPIC_AUTH_TOKEN": "x",
+    }
+    out = scrub_provider_keys(env)
+    assert "VAST_API_KEY" not in out
+    assert "VAST_API_KEY__staging" not in out       # profile variant gone too
+    assert "RUNPOD_API_KEY" not in out
+    assert "LAMBDA_API_KEY" not in out
+    assert out["PATH"] == "/bin"                     # non-provider env kept
+    assert out["HF_TOKEN"] == "hf"
+    assert out["ANTHROPIC_AUTH_TOKEN"] == "x"
+
+
+def test_claude_exec_env_has_no_provider_key(tmp_path, monkeypatch):
+    # The provider key must never reach the claude child; it does no provider work.
+    from typer.testing import CliRunner
+    from gpu4agents.cli import claude as cc
+    from gpu4agents.cli.main import app
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VAST_API_KEY", "SECRET")
+    assert CliRunner().invoke(app, ["init", "--model", "org/m", "--engine", "vllm", "--claude"]).exit_code == 0
+    seen = {}
+    monkeypatch.setattr(cc, "_ensure_gateway", lambda *a: None)
+    monkeypatch.setattr(cc.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(cc.os, "execve", lambda path, argv, env: seen.update(env=env))
+    result = CliRunner().invoke(app, ["claude"])
+    assert result.exit_code == 0, result.stdout
+    assert "VAST_API_KEY" not in seen["env"]
+    assert seen["env"]["ANTHROPIC_AUTH_TOKEN"]  # placeholder still set
+
+
 def test_gpu_claude_passes_claude_options_through(tmp_path, monkeypatch):
     # `gpu claude -p "..." --permission-mode acceptEdits` must reach claude untouched.
     from typer.testing import CliRunner

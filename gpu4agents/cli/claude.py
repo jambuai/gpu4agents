@@ -24,6 +24,7 @@ import typer
 
 from ..core.config import RuntimeConfig
 from ..core.errors import JambuError
+from ..core.provider_keys import scrub_provider_keys
 from ..gateway import process as gw_process
 from ..gateway import service as svc
 from ._common import err_console, get_context
@@ -93,6 +94,7 @@ def _ensure_gateway(context, host: str, port: int) -> None:
     subprocess.Popen(
         [gpu_bin, "gateway", "start"],
         cwd=project_dir,
+        env=scrub_provider_keys(dict(os.environ)),  # the daemon needs no provider key
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,  # survives this process exec'ing into claude
@@ -130,7 +132,9 @@ def claude_command(
         err_console.print("error: `claude` (Claude Code) is not on PATH")
         raise typer.Exit(127)
 
-    env = {**os.environ, **claude_env(config)}
+    # The claude child does no provider work: strip the provider key so it never
+    # carries (on a multi-account host) another account's credential.
+    env = scrub_provider_keys({**os.environ, **claude_env(config)})
     # The model is yours, not Anthropic's: no Claude account is needed. The gateway
     # drops whatever credential Claude Code sends, so a placeholder skips its login.
     if not env.get("ANTHROPIC_API_KEY"):
