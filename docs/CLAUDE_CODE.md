@@ -16,11 +16,18 @@ gpu claude                    # launch Claude Code wired to the model
 gpu destroy                   # stop billing when done (or let it idle out)
 ```
 
-`gpu claude` reads `gpu.yaml`, makes sure the gateway is up, and launches
-`claude` with the Anthropic env it needs — base URL (the gateway), the model id
-and aliases, and the context window (`runtime.context_length`, so Claude Code
-does not assume a 1M window for an unknown model id). Arguments after
-`gpu claude` are passed through to `claude`.
+`gpu claude` reads `gpu.yaml`, makes sure the gateway daemon is up, and launches
+`claude` with the Anthropic env it needs — the base URL (this project's route on
+the gateway), the model id and aliases, and the context window
+(`runtime.context_length`, so Claude Code does not assume a 1M window for an
+unknown model id). Arguments after `gpu claude` are passed through to `claude`.
+
+One gateway daemon serves every project. It listens on `127.0.0.1:18090` by
+default (change it with `gpu gateway start --listen host:port`), and each project
+is a path prefix on it: Claude Code talks to `http://127.0.0.1:18090/<project>`,
+and the daemon strips the `/<project>`, looks that project up, applies its
+adapter, and forwards to its machine. `gpu claude` sets this up for you; `gpu
+gateway status` lists every route and where it points.
 
 The `gpu.yaml` needs a gateway with the right adapter:
 
@@ -35,7 +42,6 @@ gpu_runtime:
   gateway:
     enabled: true
     adapter: anthropic-openai # translate Anthropic <-> OpenAI (see below)
-    listen: 127.0.0.1:18090
 ```
 
 - **`adapter: anthropic-openai`** — for an OpenAI-only backend (the `llama`
@@ -45,7 +51,7 @@ gpu_runtime:
   natively (some vLLM builds). No translation.
 
 For a persistent endpoint (survives reboot), `gpu gateway install` runs the
-gateway as a systemd user service; then `gpu claude` just attaches to it.
+daemon as a systemd user service; then `gpu claude` just attaches to it.
 
 ## Project layout
 

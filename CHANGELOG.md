@@ -4,6 +4,15 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-17
+
+### Changed
+- **One gateway daemon now serves every project on one port, instead of one gateway per project.** 0.20.0 gave each project its own gateway on its own loopback port, so running Claude Code against three projects meant three processes and three ports to track — and those per-project ports were the thing that kept colliding. The gateway is now a single per-user daemon on `127.0.0.1:18090` (change it with `gpu gateway start --listen host:port`, saved in `$GPU_HOME/gateway.json`). Claude Code reaches a project's model at `http://127.0.0.1:18090/<project>`; the daemon strips the `/<project>` prefix, looks that project up in the registry, applies its adapter, and forwards to its machine. `gpu claude` points `ANTHROPIC_BASE_URL` at the project's route and starts the daemon if it is not already up. `gpu gateway stop`, `status`, `install` and `uninstall` act on the one daemon; `status` lists every project route and where it points. The cost: this replaces the 0.20.0 per-project model outright — `gpu init --claude` no longer writes a per-project `listen:`, the `--gateway-listen` flag is gone, and a `listen:` left in an old `gpu.yaml` is ignored for routing.
+- **`gpu destroy` no longer stops a gateway.** 0.20.0 had destroy stop the project's gateway so it could not outlive the machine. With one shared daemon that would cut off every other project, so destroy leaves it running: the destroyed project's route reads no endpoint and answers 503 until `gpu setup` rents a new machine.
+
+### Fixed
+- **A HuggingFace 401 with a token set now blames the token, not the model.** `gpu inspect-model` and `gpu recommend` answered every 401/403 with "gated or private — set HF_TOKEN", even when HF_TOKEN was already set and the real problem was an invalid or expired token. The message now splits on whether a token was sent: with a token, it says the token is invalid, expired, or lacks access and to fix or drop `HF_TOKEN`; without one, it still points at `HF_TOKEN`.
+
 ## [0.20.0] - 2026-12-17
 
 ### Added

@@ -25,14 +25,18 @@ import typer
 
 from ..core.config import RuntimeConfig
 from ..core.errors import JambuError
+from ..gateway import process as gw_process
+from ..gateway import service as svc
 from ._common import err_console, get_context
 
 
 def claude_env(config: RuntimeConfig) -> dict[str, str]:
-    """The Anthropic env Claude Code needs to use this project's model, derived
-    entirely from gpu.yaml (gateway listen address, model id, context length)."""
-    host, port = config.gateway.listen_host_port
-    base_url = f"http://{host}:{port}"
+    """The Anthropic env Claude Code needs to use this project's model. The gateway
+    is one per-user daemon; this project is the ``/<slug>`` route on it, and the
+    model id and context length come from gpu.yaml."""
+    host, port = gw_process.listen_host_port()
+    slug = svc.project_slug(config.project_dir)
+    base_url = f"http://{host}:{port}/{slug}"
     model = config.model.served_name or config.model.id
     ctx = config.runtime.context_length or 131072
     max_out = max(4096, min(32000, ctx // 8))
@@ -105,7 +109,7 @@ def claude_command(
             f"! gateway.adapter is '{config.gateway.adapter}'; Claude Code needs "
             "'anthropic-openai' (OpenAI backend) or 'anthropic' (native)"
         )
-    host, port = config.gateway.listen_host_port
+    host, port = gw_process.listen_host_port()
     _ensure_gateway(context, host, port)
 
     claude_bin = shutil.which("claude")

@@ -1018,15 +1018,17 @@ gpu_runtime:
     max_session_cost_usd: 5.00
 """
 
-# Appended by `gpu init --claude`: the local endpoint `gpu claude` points Claude Code at.
+# Appended by `gpu init --claude`: how `gpu claude` translates for Claude Code.
+# The gateway is one per-user daemon (`gpu gateway`); this project is reached at
+# http://HOST:PORT/<project> on it. Only the translation config lives here; the
+# daemon's listen address is a user-level setting (`gpu gateway start --listen`).
 CLAUDE_GATEWAY_BLOCK = """
   # Claude Code speaks Anthropic's /v1/messages; the gateway translates it to
-  # vLLM's /v1/chat/completions (tool calls included) on 127.0.0.1 and follows
-  # the machine across re-rents. `gpu claude` starts it and launches Claude Code.
+  # vLLM's /v1/chat/completions (tool calls included) and follows the machine
+  # across re-rents. `gpu claude` starts the daemon and launches Claude Code.
   gateway:
     enabled: true
     adapter: anthropic-openai
-    listen: {listen}
     # Claude Code asks for reasoning effort "high"; most self-hosted thinking
     # models (Qwen3.x and others) accept xhigh/medium/low and 400 on "high".
     # Map it, and drop any level the model does not list instead of failing.

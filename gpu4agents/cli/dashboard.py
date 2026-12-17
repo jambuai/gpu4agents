@@ -121,7 +121,10 @@ def _build_actions(context) -> dict:
 
         from ..gateway import service as gw_svc
 
-        unit = gw_svc.unit_name(Path(_dir_for(body))) + ".service"
+        _dir_for(body)  # validate the project exists (409 if not)
+        # One per-user gateway daemon serves every project; restarting it reloads
+        # all routes, this project's included.
+        unit = gw_svc.unit_name() + ".service"
         subprocess.run(["systemctl", "--user", "restart", unit], check=True)
         return {"restarted": unit}
 

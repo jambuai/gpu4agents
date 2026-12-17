@@ -16,12 +16,14 @@ def _cfg(**over):
 
 def test_claude_env_from_gpu_yaml():
     cfg = _cfg(
-        gateway={"enabled": True, "adapter": "anthropic-openai", "listen": "127.0.0.1:18090"},
+        gateway={"enabled": True, "adapter": "anthropic-openai"},
         runtime={"engine": "llama", "quant": "Q5_K_XL", "context_length": 262144},
         model={"id": "peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF"},
     )
     env = claude_env(cfg)
-    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:18090"
+    # one per-user daemon on the default port; this project is the /<slug> route
+    assert env["ANTHROPIC_BASE_URL"].startswith("http://127.0.0.1:18090/")
+    assert env["ANTHROPIC_BASE_URL"].rstrip("/") != "http://127.0.0.1:18090"
     assert env["ANTHROPIC_MODEL"] == "peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF"
     # Claude Code needs every model alias set to the same served model
     for k in ("ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
@@ -34,12 +36,13 @@ def test_claude_env_from_gpu_yaml():
 
 def test_claude_env_uses_served_name_when_set():
     cfg = _cfg(
-        gateway={"enabled": True, "adapter": "anthropic-openai", "listen": "127.0.0.1:18080"},
+        gateway={"enabled": True, "adapter": "anthropic-openai"},
         model={"id": "org/Big-Model", "served_name": "cyber"},
     )
     env = claude_env(cfg)
     assert env["ANTHROPIC_MODEL"] == "cyber"
-    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:18080"
+    # the daemon's /<slug> route, not a per-project port
+    assert env["ANTHROPIC_BASE_URL"].startswith("http://127.0.0.1:18090/")
 
 
 def test_starting_gateway_line_goes_to_stderr_not_stdout(monkeypatch):
