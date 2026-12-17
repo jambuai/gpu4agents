@@ -4,6 +4,11 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-17
+
+### Fixed
+- **`gpu claude` returned an empty answer from a reasoning-by-default model.** When vLLM serves a model with a reasoning parser (Qwen3, DeepSeek and the like, thinking on by default), it splits the output into `reasoning_content` and `content`, and `content` can come back empty while the whole answer sits in `reasoning_content`. The anthropic-openai gateway adapter read only `content`, so the agent got `""`. The adapter now falls back to `reasoning_content` (or `reasoning`) whenever the translated response would otherwise be empty — no text and no tool call. A response that has real content, or a legitimate tool-call turn with empty content, is untouched: reasoning is the thinking, not the answer, there. This holds on both the non-streaming and the streaming path. Found on a live run with `runtime.reasoning: off` as the prior workaround; that workaround is no longer needed.
+
 ## [0.22.0] - 2026-12-17
 
 ### Added

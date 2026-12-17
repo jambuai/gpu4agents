@@ -413,3 +413,90 @@ def test_target_path_plain_and_other_unchanged():
     assert a.target_path("/v1/messages") == "/v1/chat/completions"
     assert a.target_path("/v1/models") == "/v1/models"
     assert a.target_path("/v1/models?x=1") == "/v1/models?x=1"
+
+# --- 0.23.0: reasoning-field fallback when the answer is otherwise empty ----
+# A reasoning-by-default model served by vLLM with a reasoning parser puts its
+# chain-of-thought (which can hold the whole answer) in reasoning_content and
+# may leave content empty. Without a fallback the Anthropic result is "".
+
+def test_chat_completion_falls_back_to_reasoning_when_content_empty():
+    msg = chat_to_message({
+        "id": "c", "model": "m",
+        "choices": [{"message": {"role": "assistant", "content": "",
+                                 "reasoning_content": "the answer is 42"},
+                     "finish_reason": "stop"}],
+    })
+    assert msg["content"] == [{"type": "text", "text": "the answer is 42"}]
+
+
+def test_chat_completion_falls_back_to_reasoning_alias_when_content_null():
+    msg = chat_to_message({
+        "choices": [{"message": {"role": "assistant", "content": None,
+                                 "reasoning": "aliased answer"},
+                     "finish_reason": "stop"}],
+    })
+    assert msg["content"] == [{"type": "text", "text": "aliased answer"}]
+
+
+def test_chat_completion_prefers_content_and_ignores_reasoning():
+    # content present -> reasoning is the thinking, not the answer: drop it.
+    msg = chat_to_message({
+        "choices": [{"message": {"role": "assistant", "content": "real answer",
+                                 "reasoning_content": "my private thinking"},
+                     "finish_reason": "stop"}],
+    })
+    assert msg["content"] == [{"type": "text", "text": "real answer"}]
+
+
+def test_chat_completion_tool_call_with_reasoning_does_not_inject_text():
+    # a tool-call turn with empty content is legitimate; reasoning must not
+    # become a spurious text block alongside the tool_use.
+    msg = chat_to_message({
+        "choices": [{"message": {"role": "assistant", "content": "",
+                                 "reasoning_content": "deciding to call a tool",
+                                 "tool_calls": [{"id": "t1", "type": "function",
+                                                 "function": {"name": "bash", "arguments": "{}"}}]},
+                     "finish_reason": "tool_calls"}],
+    })
+    assert [b["type"] for b in msg["content"]] == ["tool_use"]
+
+
+def test_stream_falls_back_to_reasoning_when_no_content():
+    chunks = _sse(
+        {"id": "c", "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"reasoning_content": "Let me "}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"reasoning_content": "think. 42"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+    )
+    events = _parse_anthropic_sse(b"".join(openai_sse_to_anthropic(iter(chunks))))
+    texts = [d["delta"]["text"] for n, d in events
+             if n == "content_block_delta" and d["delta"].get("type") == "text_delta"]
+    assert "".join(texts) == "Let me think. 42"
+
+
+def test_stream_prefers_content_over_reasoning():
+    # reasoning streams first, then real content arrives: only content is text.
+    chunks = _sse(
+        {"id": "c", "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"reasoning_content": "thinking..."}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"content": "real answer"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+    )
+    events = _parse_anthropic_sse(b"".join(openai_sse_to_anthropic(iter(chunks))))
+    texts = [d["delta"]["text"] for n, d in events
+             if n == "content_block_delta" and d["delta"].get("type") == "text_delta"]
+    assert "".join(texts) == "real answer"
+
+
+def test_stream_tool_call_with_reasoning_does_not_inject_text():
+    chunks = _sse(
+        {"id": "c", "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"reasoning_content": "deciding"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "t1", "function": {"name": "bash", "arguments": "{}"}}]}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+    )
+    events = _parse_anthropic_sse(b"".join(openai_sse_to_anthropic(iter(chunks))))
+    text_starts = [d for n, d in events if n == "content_block_start"
+                   and d["content_block"]["type"] == "text"]
+    assert text_starts == []

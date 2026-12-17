@@ -196,6 +196,14 @@ def _tool_use_block(call: dict) -> dict:
             "name": call.get("function", {}).get("name", ""), "input": args}
 
 
+def _reasoning_text(obj: dict) -> str:
+    """The chain-of-thought vLLM's reasoning parser splits out of the answer.
+    For a reasoning-by-default model it can hold the whole answer while
+    ``content`` stays empty; it is our fallback so the result is never blank.
+    vLLM names it ``reasoning_content``; some servers use ``reasoning``."""
+    return obj.get("reasoning_content") or obj.get("reasoning") or ""
+
+
 def chat_to_message(resp: dict) -> dict:
     """A non-streaming OpenAI chat.completion -> an Anthropic message."""
     choice = (resp.get("choices") or [{}])[0]
@@ -206,6 +214,13 @@ def chat_to_message(resp: dict) -> dict:
         content.append({"type": "text", "text": text})
     for call in message.get("tool_calls") or []:
         content.append(_tool_use_block(call))
+    # Only when the answer would otherwise be empty (no text, no tool_use) do
+    # we surface the reasoning: content present means reasoning is just the
+    # thinking, and a tool-call turn with empty content is legitimate.
+    if not content:
+        reasoning = _reasoning_text(message)
+        if reasoning:
+            content.append({"type": "text", "text": reasoning})
     usage = resp.get("usage") or {}
     return {
         "id": resp.get("id") or "msg_translated",
@@ -401,6 +416,8 @@ def openai_sse_to_anthropic(chunks: Iterable[bytes]) -> Iterator[bytes]:
     finish_reason = "stop"
     output_tokens = 0
     input_tokens = 0
+    emitted = False               # any text or tool block opened
+    reasoning_parts: list[str] = []  # buffered fallback, used only if nothing else came
 
     for chunk in _iter_sse_data(chunks):
         if chunk is None:  # [DONE]
@@ -425,11 +442,13 @@ def openai_sse_to_anthropic(chunks: Iterable[bytes]) -> Iterator[bytes]:
             delta = choice.get("delta") or {}
             text = delta.get("content")
             if text:
+                emitted = True
                 yield from blocks.text()
                 yield _event("content_block_delta", {
                     "type": "content_block_delta", "index": blocks.open_index,
                     "delta": {"type": "text_delta", "text": text}})
             for call in delta.get("tool_calls") or []:
+                emitted = True
                 oai_index = call.get("index", 0)
                 fn = call.get("function") or {}
                 yield from blocks.tool(oai_index, call.get("id", ""), fn.get("name", ""))
@@ -438,8 +457,19 @@ def openai_sse_to_anthropic(chunks: Iterable[bytes]) -> Iterator[bytes]:
                     yield _event("content_block_delta", {
                         "type": "content_block_delta", "index": blocks.tool_index[oai_index],
                         "delta": {"type": "input_json_delta", "partial_json": args}})
+            reason = delta.get("reasoning_content") or delta.get("reasoning")
+            if reason:
+                reasoning_parts.append(reason)
             if choice.get("finish_reason"):
                 finish_reason = choice["finish_reason"]
+
+    # Nothing but reasoning arrived: surface it as the text, so the stream is
+    # not an empty answer. Content or a tool call makes reasoning the thinking.
+    if not emitted and reasoning_parts:
+        yield from blocks.text()
+        yield _event("content_block_delta", {
+            "type": "content_block_delta", "index": blocks.open_index,
+            "delta": {"type": "text_delta", "text": "".join(reasoning_parts)}})
 
     if not started:  # empty upstream stream: still emit a well-formed message
         yield _event("message_start", {"type": "message_start", "message": {
