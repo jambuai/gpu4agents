@@ -210,16 +210,16 @@ def chat_to_message(resp: dict) -> dict:
     message = choice.get("message") or {}
     content: list[dict] = []
     text = message.get("content")
-    if text:
+    if text and text.strip():  # whitespace-only content counts as empty
         content.append({"type": "text", "text": text})
     for call in message.get("tool_calls") or []:
         content.append(_tool_use_block(call))
-    # Only when the answer would otherwise be empty (no text, no tool_use) do
-    # we surface the reasoning: content present means reasoning is just the
+    # Only when the answer would otherwise be empty (no real text, no tool_use)
+    # do we surface the reasoning: content present means reasoning is just the
     # thinking, and a tool-call turn with empty content is legitimate.
     if not content:
         reasoning = _reasoning_text(message)
-        if reasoning:
+        if reasoning.strip():
             content.append({"type": "text", "text": reasoning})
     usage = resp.get("usage") or {}
     return {
@@ -442,7 +442,11 @@ def openai_sse_to_anthropic(chunks: Iterable[bytes]) -> Iterator[bytes]:
             delta = choice.get("delta") or {}
             text = delta.get("content")
             if text:
-                emitted = True
+                # Stream the delta verbatim (inter-token whitespace is real
+                # content), but only non-whitespace content counts as a real
+                # answer that should suppress the reasoning fallback.
+                if text.strip():
+                    emitted = True
                 yield from blocks.text()
                 yield _event("content_block_delta", {
                     "type": "content_block_delta", "index": blocks.open_index,
@@ -465,7 +469,7 @@ def openai_sse_to_anthropic(chunks: Iterable[bytes]) -> Iterator[bytes]:
 
     # Nothing but reasoning arrived: surface it as the text, so the stream is
     # not an empty answer. Content or a tool call makes reasoning the thinking.
-    if not emitted and reasoning_parts:
+    if not emitted and "".join(reasoning_parts).strip():
         yield from blocks.text()
         yield _event("content_block_delta", {
             "type": "content_block_delta", "index": blocks.open_index,

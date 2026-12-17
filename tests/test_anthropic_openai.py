@@ -500,3 +500,42 @@ def test_stream_tool_call_with_reasoning_does_not_inject_text():
     text_starts = [d for n, d in events if n == "content_block_start"
                    and d["content_block"]["type"] == "text"]
     assert text_starts == []
+
+def test_chat_completion_whitespace_content_falls_back_to_reasoning():
+    # a chat template may emit a post-think separator ("\n") as content while
+    # the answer is in reasoning_content; whitespace must count as empty.
+    msg = chat_to_message({
+        "choices": [{"message": {"role": "assistant", "content": "\n",
+                                 "reasoning_content": "the answer is 42"},
+                     "finish_reason": "stop"}],
+    })
+    assert msg["content"] == [{"type": "text", "text": "the answer is 42"}]
+
+
+def test_stream_whitespace_content_falls_back_to_reasoning():
+    chunks = _sse(
+        {"id": "c", "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"content": "\n"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"reasoning_content": "answer 42"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+    )
+    events = _parse_anthropic_sse(b"".join(openai_sse_to_anthropic(iter(chunks))))
+    texts = [d["delta"]["text"] for n, d in events
+             if n == "content_block_delta" and d["delta"].get("type") == "text_delta"]
+    assert "answer 42" in "".join(texts)  # the real answer is delivered, not a blank reply
+
+
+def test_stream_preserves_inter_token_whitespace_deltas():
+    # a real answer whose deltas include a lone space must keep it: whitespace
+    # inside genuine content is not "empty".
+    chunks = _sse(
+        {"id": "c", "model": "m", "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"content": "Hello"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"content": " "}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {"content": "world"}, "finish_reason": None}]},
+        {"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+    )
+    events = _parse_anthropic_sse(b"".join(openai_sse_to_anthropic(iter(chunks))))
+    texts = [d["delta"]["text"] for n, d in events
+             if n == "content_block_delta" and d["delta"].get("type") == "text_delta"]
+    assert "".join(texts) == "Hello world"
