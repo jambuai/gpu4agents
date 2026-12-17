@@ -116,7 +116,8 @@ class ProjectRouter:
         return RouteResolution(adapter, source, "/" + rest)
 
 
-def make_handler(resolver: Resolver, log: Callable[[str], None]) -> type[BaseHTTPRequestHandler]:
+def make_handler(resolver: Resolver, log: Callable[[str], None],
+                 kind: str = "single") -> type[BaseHTTPRequestHandler]:
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -125,9 +126,15 @@ def make_handler(resolver: Resolver, log: Callable[[str], None]) -> type[BaseHTT
         def log_message(self, *_args):  # silence the default stderr spam
             pass
 
+        def _identify(self) -> None:
+            # So `gpu claude` can tell a >=0.22 multiplexer from a legacy
+            # single-project daemon before it trusts the port.
+            self.send_header("X-Gpu4agents-Gateway", kind)
+
         def _error(self, code: int, message: str) -> None:
             body = (f'{{"error":{{"type":"gateway_error","message":{message!r}}}}}').encode()
             self.send_response(code)
+            self._identify()
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
@@ -160,6 +167,7 @@ def make_handler(resolver: Resolver, log: Callable[[str], None]) -> type[BaseHTT
                             )
                             log(f"{self.command} {self.path} -> {resp.status_code}")
                             self.send_response(status)
+                            self._identify()
                             for k, v in out_headers.items():
                                 if k.lower() not in HOP:
                                     self.send_header(k, v)
@@ -184,8 +192,9 @@ def make_handler(resolver: Resolver, log: Callable[[str], None]) -> type[BaseHTT
 
         do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = _proxy
 
-        def do_HEAD(self) -> None:  # cheap liveness probe for `gateway status`
+        def do_HEAD(self) -> None:  # cheap liveness + identity probe
             self.send_response(200)
+            self._identify()
             self.send_header("Content-Length", "0")
             self.send_header("Connection", "close")
             self.end_headers()
@@ -208,9 +217,11 @@ class GatewayServer:
                 raise ValueError("GatewayServer needs either (adapter, source) or resolver=")
             resolver = single_route(adapter, source)
             self._adapter_name = adapter.name
+            kind = "single"
         else:
             self._adapter_name = "multiplex"
-        handler = make_handler(resolver, log)
+            kind = "multiplex"
+        handler = make_handler(resolver, log, kind)
         self._httpd = ThreadingHTTPServer((host, port), handler)
         self._httpd.daemon_threads = True
         self.host, self.port = host, port

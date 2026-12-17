@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from gpu4agents.cli.claude import claude_env
 from gpu4agents.core.config import RuntimeConfig
 
@@ -54,8 +56,8 @@ def test_starting_gateway_line_goes_to_stderr_not_stdout(monkeypatch):
     out, err = [], []
     monkeypatch.setattr(_common.console, "print", lambda *a, **k: out.append(" ".join(str(x) for x in a)))
     monkeypatch.setattr(_common.err_console, "print", lambda *a, **k: err.append(" ".join(str(x) for x in a)))
-    seq = iter([False, True])  # not listening, then up after we start it
-    monkeypatch.setattr(cc, "_listening", lambda h, p: next(seq))
+    seq = iter([None, "multiplex"])  # nothing there, then the multiplexer after we start it
+    monkeypatch.setattr(cc, "_gateway_kind", lambda h, p: next(seq))
     monkeypatch.setattr(cc.subprocess, "Popen", lambda *a, **k: None)
     monkeypatch.setattr(cc.shutil, "which", lambda name: "/bin/gpu")
 
@@ -69,6 +71,54 @@ def test_starting_gateway_line_goes_to_stderr_not_stdout(monkeypatch):
     cc._ensure_gateway(_Ctx(), "127.0.0.1", 18090)
     assert any("starting gateway" in m for m in err)
     assert not any("starting gateway" in m for m in out)
+
+
+def test_ensure_gateway_refuses_foreign_single_daemon(monkeypatch):
+    # A pre-0.21 single-project daemon holds the port and is not ours: refuse,
+    # don't start a child, don't route blind to another project's machine.
+    import typer
+    from gpu4agents.cli import claude as cc
+
+    monkeypatch.setattr(cc, "_gateway_kind", lambda h, p: "single")
+    monkeypatch.setattr(cc.gw_process, "running_pid", lambda: None)  # not our daemon
+    popped = []
+    monkeypatch.setattr(cc.subprocess, "Popen", lambda *a, **k: popped.append(a))
+
+    class _Ctx:
+        def config(self):
+            class _C:
+                project_dir = "/tmp/x"
+
+            return _C()
+
+    with pytest.raises(typer.Exit) as ei:
+        cc._ensure_gateway(_Ctx(), "127.0.0.1", 18090)
+    assert ei.value.exit_code == 12
+    assert not popped  # refused without starting anything
+
+
+def test_ensure_gateway_restarts_own_stale_single_daemon(monkeypatch):
+    # The stale single-project daemon on the port is ours (our pidfile is live):
+    # stop it, then start the multiplexer.
+    from gpu4agents.cli import claude as cc
+
+    seq = iter(["single", "multiplex"])
+    monkeypatch.setattr(cc, "_gateway_kind", lambda h, p: next(seq))
+    monkeypatch.setattr(cc.gw_process, "running_pid", lambda: 4321)  # ours, alive
+    stopped, popped = [], []
+    monkeypatch.setattr(cc.gw_process, "stop_gateway", lambda **k: stopped.append(True))
+    monkeypatch.setattr(cc.subprocess, "Popen", lambda *a, **k: popped.append(True))
+
+    class _Ctx:
+        def config(self):
+            class _C:
+                project_dir = "/tmp/x"
+
+            return _C()
+
+    cc._ensure_gateway(_Ctx(), "127.0.0.1", 18090)
+    assert stopped == [True]  # stopped our stale single daemon
+    assert popped == [True]   # and started the multiplexer
 
 
 def test_adapter_mismatch_warning_goes_to_stderr(tmp_path, monkeypatch):

@@ -16,7 +16,6 @@ it needs no credentials in its environment.
 
 from __future__ import annotations
 
-import http.client
 from pathlib import Path
 from typing import Optional
 
@@ -71,14 +70,7 @@ def _upstream_of(config_path: Path) -> Optional[str]:
 
 
 def _listening(host: str, port: int) -> bool:
-    try:
-        conn = http.client.HTTPConnection(host, port, timeout=2)
-        conn.request("HEAD", "/")
-        ok = conn.getresponse().status == 200
-        conn.close()
-        return ok
-    except OSError:
-        return False
+    return gw_process.gateway_kind(host, port) is not None
 
 
 @gateway_app.command("start")
@@ -166,6 +158,7 @@ def status_command(ctx: typer.Context) -> None:
     """Show whether the daemon is running, where it listens, and the project routes."""
     context = get_context(ctx)
     host, port = gw_process.listen_host_port()
+    kind = gw_process.gateway_kind(host, port)
     routes = [
         {"project": slug, "dir": str(config_path.parent), "upstream_endpoint": _upstream_of(config_path)}
         for slug, config_path in sorted(_registered_routes().items())
@@ -174,7 +167,8 @@ def status_command(ctx: typer.Context) -> None:
         "listen": f"{host}:{port}",
         "pid": gw_process.running_pid(),
         "installed": svc.is_installed(),
-        "listening": _listening(host, port),
+        "listening": kind is not None,
+        "kind": kind,  # "multiplex", "single" (a legacy daemon), or None
         "routes": routes,
         "adapters_available": adapter_names(),
     }
@@ -185,6 +179,8 @@ def status_command(ctx: typer.Context) -> None:
     console.print(f"pid          {payload['pid'] if payload['pid'] is not None else '(not running)'}")
     console.print(f"installed    {payload['installed']}")
     console.print(f"listening    {payload['listening']}")
+    if kind == "single":
+        console.print("[yellow]![/yellow]   a legacy single-project daemon holds this port; `gpu gateway stop` then restart")
     if routes:
         console.print("routes:")
         for r in routes:

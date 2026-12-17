@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from gpu4agents.core.config import GatewayConfig, RuntimeConfig
-from gpu4agents.gateway import EndpointSource, GatewayServer, adapter_names, get_adapter
+from gpu4agents.gateway import EndpointSource, GatewayServer, ProjectRouter, adapter_names, get_adapter
 from gpu4agents.gateway.base import Upstream
 from gpu4agents.gateway import service as svc
 
@@ -147,6 +147,38 @@ def test_project_slug_is_stable_and_per_project(tmp_path):
     b = svc.project_slug(tmp_path / "proj-b")
     assert a != b
     assert a == svc.project_slug(tmp_path / "proj-a")  # deterministic
+
+
+# --- Task 1: the daemon says what it is, so gpu claude won't trust a legacy one ---
+
+def test_gateway_head_identifies_as_multiplex():
+    cfg = GatewayConfig(listen=f"127.0.0.1:{_free_port()}")
+    router = ProjectRouter(lambda slug: None, lambda d: None)
+    server = GatewayServer(cfg, resolver=router)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    time.sleep(0.2)
+    try:
+        r = httpx.head(f"http://{cfg.listen}/", timeout=5)
+        assert r.status_code == 200
+        assert r.headers.get("X-Gpu4agents-Gateway") == "multiplex"
+    finally:
+        server.stop()
+
+
+def test_single_route_server_identifies_as_single():
+    cfg = GatewayConfig(adapter="none", listen=f"127.0.0.1:{_free_port()}")
+    source = EndpointSource(
+        lambda: {"endpoint": "http://127.0.0.1:9/", "base_url": "http://127.0.0.1:9/v1",
+                 "api_key": "K", "model": "m"}, ttl=0.0)
+    server = GatewayServer(cfg, get_adapter(cfg), source)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    time.sleep(0.2)
+    try:
+        r = httpx.head(f"http://{cfg.listen}/", timeout=5)
+        assert r.status_code == 200
+        assert r.headers.get("X-Gpu4agents-Gateway") == "single"
+    finally:
+        server.stop()
 
 
 # --- daemon lifecycle: start records a pid, stop/status are user-level ------

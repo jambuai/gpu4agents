@@ -11,6 +11,7 @@ process a bare `gpu claude` leaves running on the host.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import signal
@@ -24,6 +25,25 @@ from ..core.paths import gpu_home
 PIDFILE_NAME = "gateway.pid"
 CONFIG_NAME = "gateway.json"
 DEFAULT_LISTEN = "127.0.0.1:18090"
+
+
+def gateway_kind(host: str, port: int, timeout: float = 2.0) -> Optional[str]:
+    """What is listening on ``host:port``: ``"multiplex"`` (a >=0.22 daemon),
+    ``"single"`` (a legacy single-project daemon, or nothing identifying), or
+    ``None`` when nothing answers. Read from the ``X-Gpu4agents-Gateway`` header
+    a 200 on ``HEAD /`` carries; a 200 without it is a pre-0.22 daemon."""
+    try:
+        conn = http.client.HTTPConnection(host, port, timeout=timeout)
+        conn.request("HEAD", "/")
+        resp = conn.getresponse()
+        status = resp.status
+        marker = resp.getheader("X-Gpu4agents-Gateway")
+        conn.close()
+    except OSError:
+        return None
+    if status != 200:
+        return None
+    return marker or "single"
 
 
 def free_loopback_port(host: str = "127.0.0.1") -> int:

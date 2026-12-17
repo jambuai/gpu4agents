@@ -13,7 +13,6 @@ works too.
 
 from __future__ import annotations
 
-import http.client
 import os
 import shutil
 import subprocess
@@ -57,21 +56,35 @@ def claude_env(config: RuntimeConfig) -> dict[str, str]:
     }
 
 
-def _listening(host: str, port: int) -> bool:
-    try:
-        conn = http.client.HTTPConnection(host, port, timeout=2)
-        conn.request("HEAD", "/")
-        ok = conn.getresponse().status == 200
-        conn.close()
-        return ok
-    except OSError:
-        return False
+def _gateway_kind(host: str, port: int):
+    """``"multiplex"``, ``"single"``, or ``None`` — see ``gw_process.gateway_kind``."""
+    return gw_process.gateway_kind(host, port)
 
 
 def _ensure_gateway(context, host: str, port: int) -> None:
-    """Start the gateway in the background if it is not already listening."""
-    if _listening(host, port):
+    """Make sure a >=0.22 multiplexer is listening, then return.
+
+    A pre-0.22 single-project daemon answers the same port but routes every
+    path to one project's machine, so handing `gpu claude` to it would serve
+    this project from another project's GPU. If the stale daemon is ours (our
+    pidfile points at a live process) we replace it; if it is a foreign process
+    we refuse rather than route blind.
+    """
+    kind = _gateway_kind(host, port)
+    if kind == "multiplex":
         return
+    if kind == "single":
+        if gw_process.running_pid() is not None:
+            err_console.print(
+                f"[dim]replacing a legacy single-project gateway on {host}:{port} ...[/dim]"
+            )
+            gw_process.stop_gateway()
+        else:
+            err_console.print(
+                f"! {host}:{port} is serving a legacy single-project gateway that is not "
+                "managed here; stop it with `gpu gateway stop` and retry"
+            )
+            raise typer.Exit(12)
     gpu_bin = shutil.which("gpu") or sys.argv[0]
     project_dir = str(context.config().project_dir)
     # stderr, never stdout: `gpu claude -p --output-format stream-json` pipes
@@ -85,7 +98,7 @@ def _ensure_gateway(context, host: str, port: int) -> None:
         start_new_session=True,  # survives this process exec'ing into claude
     )
     for _ in range(20):
-        if _listening(host, port):
+        if _gateway_kind(host, port) == "multiplex":
             return
         time.sleep(0.5)
     err_console.print(f"! gateway did not come up on {host}:{port}; run `gpu gateway start` manually")
