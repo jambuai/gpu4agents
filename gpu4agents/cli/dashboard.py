@@ -1,4 +1,4 @@
-"""`gpu dashboard`: a host-wide status web UI, read-only unless control is enabled.
+"""`gpu dashboard`: a host-wide status web UI, control-enabled by default.
 
     gpu dashboard start       run the dashboard in the foreground (what the service runs)
     gpu dashboard install     install + enable a systemd user service (auto-restart, boot-safe)
@@ -6,14 +6,16 @@
     gpu dashboard status       is it installed / listening
     gpu dashboard logs         journalctl for the service
 
-By default the dashboard reads only local state (the project registry + each
-project's .gpu/state.json) and probes endpoint reachability; it never calls a
-provider API and holds no provider credential. With dashboard.control_enabled it
-also runs the `gpu` CLI: `gpu --json ls` on every state refresh (which calls the
-provider, to mark ghosts) and gpu setup/stop/destroy/lock for control actions,
-so that CLI needs provider credentials. Bound to 127.0.0.1 by default; a
-non-loopback bind requires a token (generated on install) unless
-dashboard.token_required_off_loopback is false.
+The dashboard reads local state (the project registry + each project's
+.gpu/state.json) and probes endpoint reachability. With dashboard.control_enabled
+(true unless you set it to false in gpu.yaml) it also runs the `gpu` CLI:
+`gpu --json ls` on every state refresh (which calls the provider, to mark
+ghosts), gpu setup/stop/destroy/lock for control actions, and gpu login/
+providers switch for the providers panel — so that CLI needs provider
+credentials. Bound to 127.0.0.1 by default; a non-loopback bind requires a
+token (generated on install) unless dashboard.token_required_off_loopback is
+false — every mutating action still needs confirm: true in its own request,
+whether or not a token is set.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ from ..dashboard.server import DashboardServer
 from ..dashboard import service as svc
 from ._common import console, err_console, get_context, print_json
 
-dashboard_app = typer.Typer(help="Control-plane web UI: every GPU, proxy and service this host sees (read-only unless dashboard.control_enabled).")
+dashboard_app = typer.Typer(help="Control-plane web UI: every GPU, proxy and service this host sees (control-enabled by default; set dashboard.control_enabled: false for read-only).")
 
 _LOOPBACK = {"127.0.0.1", "localhost", "::1", ""}
 
@@ -134,6 +136,20 @@ def _build_actions(context) -> dict:
         "lock": lambda b: ops.lock(_dir_for(b)),
         "rent": lambda b: ops.rent(_dir_for(b), b.get("offer_id")),
         "restart-proxy": restart_proxy,
+        "switch-provider": lambda b: ops.switch_provider(
+            _dir_for(b), b.get("provider"), b.get("profile"), bool(b.get("force"))
+        ),
+    }
+
+
+def _build_account_actions() -> dict:
+    """Account-wide actions: no project, since ~/.gpu/credentials is one
+    account for the whole host. Kept separate from `_build_actions` (which
+    all target a project's own directory) rather than forcing a project onto
+    something that semantically has none.
+    """
+    return {
+        "login": lambda b: ops.save_credential(b.get("provider"), b.get("key") or ""),
     }
 
 
@@ -151,21 +167,25 @@ def start_command(ctx: typer.Context) -> None:
         history_s=parse_duration(cfg.history) or 1200.0,
     )
     watch.start(lambda: [r["endpoint"] for r in provider()["projects"] if r.get("endpoint")])
-    actions = project_dirs = logs_fn = offers_fn = None
+    actions = project_dirs = logs_fn = offers_fn = providers_fn = account_actions = None
     if cfg.control_enabled:
         actions = _build_actions(context)
+        account_actions = _build_account_actions()
         project_dirs = _project_index(context)
         logs_fn = lambda project: ops.logs(_project_index(context).get(project, "."))  # noqa: E731
-        # offers match the selected project's own requirements (run in its dir)
+        # offers/providers match the selected project's own requirements (run in its dir)
         offers_fn = lambda project: ops.offers(  # noqa: E731
             cwd=_project_index(context).get(project) if project else None)
-        context.echo("! dashboard.control_enabled is true: live control (rent/stop/destroy/lock) — each action needs confirm, plus the token if one is configured")
+        providers_fn = lambda project: ops.providers_status(  # noqa: E731
+            cwd=_project_index(context).get(project) if project else None)
+        context.echo("! dashboard.control_enabled is true: live control (rent/stop/destroy/lock, connecting/switching providers) — each action needs confirm, plus the token if one is configured")
     if not cfg.enabled:
         context.echo("! dashboard.enabled is false in gpu.yaml; starting anyway because you asked")
     try:
         server = DashboardServer(cfg, provider, watch, gate, log=context.echo,
                                  actions=actions, project_dirs=project_dirs,
-                                 logs_fn=logs_fn, offers_fn=offers_fn)
+                                 logs_fn=logs_fn, offers_fn=offers_fn,
+                                 providers_fn=providers_fn, account_actions=account_actions)
     except (OSError, ValueError) as exc:
         err_console.print(f"error: {exc}")
         raise typer.Exit(1) from exc

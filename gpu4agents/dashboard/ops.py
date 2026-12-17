@@ -17,7 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-# run(args, cwd, timeout) -> (returncode, stdout, stderr)
+# run(args, cwd, timeout, input) -> (returncode, stdout, stderr)
 Runner = Callable[..., tuple[int, str, str]]
 
 
@@ -25,8 +25,10 @@ def _gpu_bin() -> str:
     return os.environ.get("GPU_BIN") or shutil.which("gpu") or "gpu"
 
 
-def _default_run(args: list[str], cwd: Optional[str] = None, timeout: float = 60.0) -> tuple[int, str, str]:
-    proc = subprocess.run([_gpu_bin(), *args], cwd=cwd, capture_output=True,
+def _default_run(
+    args: list[str], cwd: Optional[str] = None, timeout: float = 60.0, input: Optional[str] = None
+) -> tuple[int, str, str]:
+    proc = subprocess.run([_gpu_bin(), *args], cwd=cwd, input=input, capture_output=True,
                           text=True, timeout=timeout)
     return proc.returncode, proc.stdout, proc.stderr
 
@@ -63,6 +65,31 @@ def logs(project_dir: str, run: Runner = _default_run, lines: int = 200) -> str:
     return out or err or "(no logs)"
 
 
+def providers_status(cwd: Optional[str] = None, run: Runner = _default_run) -> list[dict[str, Any]]:
+    """`gpu providers`'s capability/credential matrix - read-only, no secret in it."""
+    code, out, err = run(["--json", "providers"], cwd, 30.0)
+    if code != 0:
+        raise RuntimeError(err or out or "providers failed")
+    return json.loads(out or "{}").get("providers", [])
+
+
+# --- global actions (account-wide, no project) -------------------------------
+
+def save_credential(provider_name: str, key: str, run: Runner = _default_run) -> dict:
+    """Pipe the key to `gpu login --stdin` on the host's own stdin, the same
+    way a person typing it into their own terminal would - it never rides in
+    argv (visible to anyone on the box via `ps`) and this function never logs
+    or returns it.
+    """
+    code, out, err = run(["--json", "login", "--provider", provider_name, "--stdin"], None, 30.0, f"{key}\n")
+    if code != 0:
+        # gpu login's own error text never includes the key it rejected; both
+        # streams are safe to surface as-is (see cli/account.py: on failure it
+        # raises before ever formatting the value into a message).
+        raise RuntimeError(err or out or "login failed")
+    return json.loads(out or "{}")
+
+
 # --- control actions (each targets one project by its own directory) --------
 
 def rent(project_dir: str, offer_id: str, run: Runner = _default_run) -> dict:
@@ -91,3 +118,18 @@ def lock(project_dir: str, run: Runner = _default_run) -> dict:
     if code != 0:
         raise RuntimeError(err or out or "lock failed")
     return {"locked": True}
+
+
+def switch_provider(
+    project_dir: str, provider_name: str, profile: Optional[str] = None,
+    force: bool = False, run: Runner = _default_run,
+) -> dict:
+    args = ["--json", "providers", "switch", provider_name]
+    if profile:
+        args += ["--profile", profile]
+    if force:
+        args.append("--force")
+    code, out, err = run(args, str(project_dir), 30.0)
+    if code != 0:
+        raise RuntimeError(err or out or "switch failed")
+    return json.loads(out or "{}")
