@@ -74,6 +74,18 @@ def _ensure_gateway(context, host: str, port: int) -> None:
     kind = _gateway_kind(host, port)
     if kind == "multiplex":
         return
+    if os.environ.get("GPU_GATEWAY_SPAWN", "auto").strip().lower() == "never":
+        # Fail closed instead of spawning a detached ad-hoc gateway. On a
+        # systemd-managed host a momentarily-down unit would otherwise be
+        # replaced by a process that fights the unit when Restart=always
+        # revives it; the operator wants to start the unit, not race it.
+        err_console.print(
+            f"! no multiplexer gateway listening on {host}:{port} and "
+            "GPU_GATEWAY_SPAWN=never; start it with "
+            "`systemctl --user start jambu-gpu-gateway.service` "
+            "(or `gpu gateway start`) and retry"
+        )
+        raise typer.Exit(12)
     if kind == "single":
         pid = gw_process.running_pid()
         # Only replace a legacy daemon we can confirm is ours: a live pid from

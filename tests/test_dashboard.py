@@ -623,3 +623,64 @@ def test_switch_provider_control_action_dispatches_with_project():
         assert calls == [("p", "runpod")]
     finally:
         server.stop()
+
+
+# --- 0.26.0: control honours the TARGET project's own control_enabled -------
+
+def test_control_refuses_project_marked_read_only():
+    """A project whose own control_enabled is false is refused (403) even from a
+    control-enabled dashboard; a controllable one still runs, and /api/state's
+    controllable list reflects each project's own flag, not just 'is known'."""
+    from gpu4agents.core.config import DashboardConfig
+    from gpu4agents.dashboard.auth import TokenGate
+    from gpu4agents.dashboard.probe import ReachabilityWatch
+    from gpu4agents.dashboard.server import DashboardServer
+
+    calls = []
+    actions = {"stop": lambda body: calls.append(body.get("project")) or {"ok": True}}
+    cfg = DashboardConfig(listen=f"127.0.0.1:{_free_port()}", control_enabled=True)
+    watch = ReachabilityWatch(interval_s=15, history_s=300)
+    provider = lambda: {"instances": [], "projects": [], "proxies": []}  # noqa: E731
+    controllable = {"admin": True, "ep": False}
+    server = DashboardServer(cfg, provider, watch, TokenGate(None), log=lambda _m: None,
+                             actions=actions, project_dirs={"admin": "/a", "ep": "/e"},
+                             project_controllable=lambda name: controllable.get(name, False))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    time.sleep(0.2)
+    base = f"http://{cfg.listen}"
+    hdr = {"Content-Type": "application/json"}
+    try:
+        r = httpx.post(f"{base}/api/control/stop",
+                       content=json.dumps({"project": "ep", "confirm": True}), headers=hdr, timeout=5)
+        assert r.status_code == 403
+        assert calls == []
+        r = httpx.post(f"{base}/api/control/stop",
+                       content=json.dumps({"project": "admin", "confirm": True}), headers=hdr, timeout=5)
+        assert r.status_code == 200
+        assert calls == ["admin"]
+        s = httpx.get(f"{base}/api/state", timeout=5).json()
+        assert s["controllable"] == ["admin"]
+    finally:
+        server.stop()
+
+
+def test_dir_controllable_reads_target_flag_and_fails_closed(monkeypatch):
+    """`_dir_controllable` reads the project's own gpu.yaml flag live and fails
+    closed (False) for no directory or any error reading its config."""
+    import types
+
+    from gpu4agents.cli import dashboard as dash
+
+    monkeypatch.setattr(dash, "load_config",
+                        lambda start=None: types.SimpleNamespace(
+                            dashboard=types.SimpleNamespace(control_enabled=(str(start) == "/a"))))
+    assert dash._dir_controllable("/a") is True
+    assert dash._dir_controllable("/e") is False
+    assert dash._dir_controllable(None) is False
+    assert dash._dir_controllable("") is False
+
+    def _boom(start=None):
+        raise RuntimeError("cannot load")
+
+    monkeypatch.setattr(dash, "load_config", _boom)
+    assert dash._dir_controllable("/a") is False

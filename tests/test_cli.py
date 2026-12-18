@@ -876,3 +876,45 @@ def test_forget_reports_a_directory_that_is_not_registered(tmp_path):
     out = json.loads(runner.invoke(app, ["--json", "forget", str(tmp_path / "nope")]).stdout)
     assert out["forgotten"] == []
     assert str(tmp_path / "nope") in out["not_registered"]
+
+
+# --- 0.26.0: GPU_GATEWAY_SPAWN lets `gpu claude` fail closed ----------------
+
+def test_ensure_gateway_spawn_never_fails_closed(monkeypatch):
+    """With GPU_GATEWAY_SPAWN=never and nothing listening, `gpu claude` exits 12
+    and never spawns a detached gateway (which would fight a systemd unit)."""
+    import types
+
+    import pytest
+    import typer
+
+    from gpu4agents.cli import claude as cl
+
+    monkeypatch.setattr(cl.gw_process, "gateway_kind", lambda h, p: None)
+    monkeypatch.setenv("GPU_GATEWAY_SPAWN", "never")
+
+    def _no_spawn(*_a, **_k):
+        raise AssertionError("must not spawn a gateway when GPU_GATEWAY_SPAWN=never")
+
+    monkeypatch.setattr(cl.subprocess, "Popen", _no_spawn)
+    ctx = types.SimpleNamespace(config=lambda: types.SimpleNamespace(project_dir="/tmp"))
+    with pytest.raises(typer.Exit) as ei:
+        cl._ensure_gateway(ctx, "127.0.0.1", 18090)
+    assert ei.value.exit_code == 12
+
+
+def test_ensure_gateway_auto_spawns_when_absent(monkeypatch):
+    """Default (GPU_GATEWAY_SPAWN unset = auto) still spawns a gateway when none
+    is listening, then returns once it reports multiplex."""
+    import types
+
+    from gpu4agents.cli import claude as cl
+
+    kinds = iter([None, "multiplex"])
+    monkeypatch.setattr(cl.gw_process, "gateway_kind", lambda h, p: next(kinds))
+    monkeypatch.delenv("GPU_GATEWAY_SPAWN", raising=False)
+    calls = []
+    monkeypatch.setattr(cl.subprocess, "Popen", lambda *a, **k: calls.append(1))
+    ctx = types.SimpleNamespace(config=lambda: types.SimpleNamespace(project_dir="/tmp"))
+    cl._ensure_gateway(ctx, "127.0.0.1", 18090)
+    assert calls == [1]

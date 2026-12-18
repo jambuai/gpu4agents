@@ -4,6 +4,14 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-18
+
+### Changed
+- **The dashboard's control actions now honour each target project's own `dashboard.control_enabled`, not just the dashboard's launch directory.** Before, `gpu dashboard` decided whether mutating actions were allowed from the `control_enabled` flag of the directory it started in, and could then rent/stop/destroy/lock or switch the provider on any project the host knows — so a project that set `dashboard.control_enabled: false` in its own gpu.yaml was still mutable from a dashboard started elsewhere. Now every control action reads the target project's own flag and refuses with HTTP 403 when it is false (the status page still shows the project, read-only), and `/api/state` lists only projects that are actually controllable under `controllable`, so the page offers no button that would be refused. A dashboard whose own project is control-enabled is unaffected for that project.
+
+### Added
+- **`GPU_GATEWAY_SPAWN=never` makes `gpu claude` fail closed when no multiplexer gateway is listening, instead of starting one.** By default (`auto`, unchanged) `gpu claude` spawns a detached `gpu gateway start` when nothing is up. On a host where a systemd unit owns the gateway, a momentarily-down unit would be replaced by that ad-hoc process, which then fights the unit when `Restart=always` brings it back. With `GPU_GATEWAY_SPAWN=never` the command exits 12 and tells the operator to start the unit (`systemctl --user start jambu-gpu-gateway.service`, or `gpu gateway start`) rather than racing it.
+
 ## [0.25.0] - 2026-12-17
 
 ### Changed

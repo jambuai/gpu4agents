@@ -76,9 +76,14 @@ def make_handler(provider, watch, gate: TokenGate, log: Callable[[str], None],
                  logs_fn: Optional[Callable[[str], str]] = None,
                  offers_fn: Optional[Callable[..., list]] = None,
                  providers_fn: Optional[Callable[..., list]] = None,
-                 account_actions: Optional[dict] = None) -> type[BaseHTTPRequestHandler]:
+                 account_actions: Optional[dict] = None,
+                 project_controllable: Optional[Callable[[str], bool]] = None,
+                 ) -> type[BaseHTTPRequestHandler]:
     actions = actions or {}
     account_actions = account_actions or {}
+    # Default: every known project is controllable (back-compat). When a
+    # predicate is given, it decides per project from that project's own flag.
+    _controllable = project_controllable or (lambda _name: True)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -124,7 +129,9 @@ def make_handler(provider, watch, gate: TokenGate, log: Callable[[str], None],
             if path == "/api/state":
                 state = build_state(provider, watch, time.time())
                 state["control"] = control_enabled
-                state["controllable"] = list(project_dirs) if project_dirs else []
+                state["controllable"] = (
+                    [n for n in project_dirs if _controllable(n)] if project_dirs else []
+                )
                 log(f"GET /api/state -> 200 ({len(state.get('projects', []))} projects)")
                 return self._send(200, json.dumps(state).encode(), "application/json", extra)
             if path == "/api/logs":
@@ -195,6 +202,15 @@ def make_handler(provider, watch, gate: TokenGate, log: Callable[[str], None],
                     "error": f"unknown project {project!r}; not one this host manages"
                 }).encode()
                 return self._send(409, payload, "application/json")
+            # A project that set dashboard.control_enabled: false in its own
+            # gpu.yaml is read-only, even from a control-enabled dashboard
+            # started elsewhere. Refuse before running anything.
+            if not _controllable(project):
+                payload = json.dumps({
+                    "error": f"project {project!r} is read-only "
+                             "(its gpu.yaml sets dashboard.control_enabled: false)"
+                }).encode()
+                return self._send(403, payload, "application/json")
             log(f"POST /api/control/{action} project={project!r} -> running")
             try:
                 result = actions[action](body)
@@ -239,14 +255,16 @@ class DashboardServer:
                  logs_fn: Optional[Callable[[str], str]] = None,
                  offers_fn: Optional[Callable[..., list]] = None,
                  providers_fn: Optional[Callable[..., list]] = None,
-                 account_actions: Optional[dict] = None) -> None:
+                 account_actions: Optional[dict] = None,
+                 project_controllable: Optional[Callable[[str], bool]] = None) -> None:
         host, port = config.listen_host_port
         guard_bind(host, gate.token, required=config.token_required_off_loopback)
         self._log = log
         handler = make_handler(provider, watch, gate, log,
                                control_enabled=config.control_enabled, actions=actions,
                                project_dirs=project_dirs, logs_fn=logs_fn, offers_fn=offers_fn,
-                               providers_fn=providers_fn, account_actions=account_actions)
+                               providers_fn=providers_fn, account_actions=account_actions,
+                               project_controllable=project_controllable)
         self._httpd = ThreadingHTTPServer((host, port), handler)
         self._httpd.daemon_threads = True
         self.host, self.port = host, port

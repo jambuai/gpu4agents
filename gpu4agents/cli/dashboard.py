@@ -28,6 +28,7 @@ from typing import Optional
 
 import typer
 
+from ..core.config import load_config
 from ..core.durations import parse_duration
 from ..core.errors import JambuError
 from ..core.sweep import ProjectRegistry
@@ -73,6 +74,25 @@ def _project_index(context) -> dict:
         index = {own_name: index[own_name],
                  **{k: v for k, v in index.items() if k != own_name}}
     return index
+
+
+def _dir_controllable(directory: Optional[str]) -> bool:
+    """Whether the project at `directory` allows dashboard control, read live
+    from its own gpu.yaml `dashboard.control_enabled`.
+
+    The dashboard is host-wide and its control actions can target any project,
+    but `dashboard.control_enabled` is a per-project setting: an endpoint that
+    sets it false means "no web UI mutates me", regardless of which project's
+    config the dashboard was started from. Fails closed on everything — no
+    directory, or any error reading its config — so a project whose intent we
+    cannot read is never mutated.
+    """
+    if not directory:
+        return False
+    try:
+        return bool(load_config(start=Path(directory)).dashboard.control_enabled)
+    except Exception:  # noqa: BLE001 - can't read its intent -> refuse to mutate it
+        return False
 
 
 def _state_provider(context, with_creds: bool):
@@ -168,10 +188,15 @@ def start_command(ctx: typer.Context) -> None:
     )
     watch.start(lambda: [r["endpoint"] for r in provider()["projects"] if r.get("endpoint")])
     actions = project_dirs = logs_fn = offers_fn = providers_fn = account_actions = None
+    project_controllable = None
     if cfg.control_enabled:
         actions = _build_actions(context)
         account_actions = _build_account_actions()
         project_dirs = _project_index(context)
+        # Each action still honours the TARGET project's own control_enabled,
+        # read live from its gpu.yaml, reusing this one name->dir snapshot (so
+        # the 409 known-project check and the 403 control check never diverge).
+        project_controllable = lambda name: _dir_controllable(project_dirs.get(name))  # noqa: E731
         logs_fn = lambda project: ops.logs(_project_index(context).get(project, "."))  # noqa: E731
         # offers/providers match the selected project's own requirements (run in its dir)
         offers_fn = lambda project: ops.offers(  # noqa: E731
@@ -185,7 +210,8 @@ def start_command(ctx: typer.Context) -> None:
         server = DashboardServer(cfg, provider, watch, gate, log=context.echo,
                                  actions=actions, project_dirs=project_dirs,
                                  logs_fn=logs_fn, offers_fn=offers_fn,
-                                 providers_fn=providers_fn, account_actions=account_actions)
+                                 providers_fn=providers_fn, account_actions=account_actions,
+                                 project_controllable=project_controllable)
     except (OSError, ValueError) as exc:
         err_console.print(f"error: {exc}")
         raise typer.Exit(1) from exc
