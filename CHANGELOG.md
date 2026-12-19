@@ -4,6 +4,9 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- The gateway forwards a streamed answer as it arrives. It was gathering 64 KB
+  first, so Claude Code showed nothing until the whole reply was done.
+
 ## [0.26.1] - 2026-12-19
 
 - The boot script indents the watchdog with one space per level. A GGUF model
