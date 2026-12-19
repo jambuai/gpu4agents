@@ -1252,3 +1252,14 @@ def test_idle_counts_traffic_on_any_endpoint(agent_factory):
     finally:
         primary.close()
         secondary.close()
+
+
+def test_compact_reindents_without_changing_the_code():
+    import ast
+
+    from gpu4agents.watchdog import builder
+
+    source = "def f(x):\n    if x:\n        return '    kept    '\n    return 0\n"
+    out = builder._compact(source)
+    assert "\n if x:\n  return" in out
+    assert ast.dump(ast.parse(out)) == ast.dump(ast.parse(source))
