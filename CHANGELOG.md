@@ -4,6 +4,8 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-19
+
 - The boot script indents the watchdog with one space per level. A GGUF model
   with a long repository name had put it 2 bytes over Vast's 16384-byte limit,
   so nothing could be rented.
