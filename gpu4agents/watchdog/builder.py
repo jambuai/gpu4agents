@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import base64
 import json
+import re
 import zlib
 import secrets
 from pathlib import Path
@@ -62,7 +63,7 @@ def _compact(source: str) -> str:
 
     The boot script rides in a size-capped provider field (Vast: 16 KB), so
     what travels is the parsed-and-unparsed source: identical semantics, none
-    of the prose.
+    of the prose, one space per indent level.
     """
     tree = ast.parse(source)
     for node in ast.walk(tree):
@@ -76,7 +77,9 @@ def _compact(source: str) -> str:
             and isinstance(first.value.value, str)
         ):
             node.body = body[1:] or [ast.Pass()]
-    return ast.unparse(tree)
+    return re.sub(
+        r"(?m)^(?:    )+", lambda m: " " * (len(m.group()) // 4), ast.unparse(tree)
+    )
 
 
 def build_agent_source(actions_source: Optional[str] = None) -> str:
