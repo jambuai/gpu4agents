@@ -475,6 +475,49 @@ def test_e2e_anthropic_over_openai_streaming():
         up.shutdown()
 
 
+def test_streaming_is_forwarded_as_it_arrives_not_when_it_ends():
+    release = threading.Event()
+
+    class _Slow(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"first"}}]}\n\n')
+            self.wfile.flush()
+            release.wait(5)
+            self.wfile.write(b"data: [DONE]\n\n")
+
+    up = ThreadingHTTPServer(("127.0.0.1", 0), _Slow)
+    threading.Thread(target=up.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{up.server_address[1]}"
+    cfg = GatewayConfig(adapter="anthropic-openai", listen=f"127.0.0.1:{_free_port()}")
+    source = EndpointSource(lambda: {"endpoint": url, "base_url": url + "/v1",
+                                     "api_key": "K", "model": "m"}, ttl=0.0)
+    server = GatewayServer(cfg, get_adapter(cfg), source)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    time.sleep(0.2)
+    try:
+        started = time.monotonic()
+        with httpx.stream("POST", f"http://{cfg.listen}/v1/messages",
+                          json={"model": "x", "max_tokens": 8, "stream": True, "messages": []},
+                          timeout=10) as resp:
+            seen = b""
+            for chunk in resp.iter_raw():
+                seen += chunk
+                if b"first" in seen:
+                    break
+        assert b"first" in seen and time.monotonic() - started < 4
+    finally:
+        release.set()
+        server.stop()
+        up.shutdown()
+
+
 # --- 0.24.0: gateway install/uninstall clean up legacy per-project units ----
 
 def test_legacy_per_project_units_are_detected_but_not_the_current_unit(tmp_path, monkeypatch):

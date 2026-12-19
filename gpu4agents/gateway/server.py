@@ -167,7 +167,7 @@ def make_handler(resolver: Resolver, log: Callable[[str], None],
                     with httpx.Client(timeout=httpx.Timeout(600.0, connect=15.0)) as client:
                         with client.stream(self.command, url, content=out, headers=headers) as resp:
                             status, out_headers, chunks = adapter.translate_response(
-                                out, resp.status_code, dict(resp.headers), resp.iter_raw(65536)
+                                out, resp.status_code, dict(resp.headers), resp.iter_raw()
                             )
                             log(f"{self.command} {self.path} -> {resp.status_code}")
                             self.send_response(status)
