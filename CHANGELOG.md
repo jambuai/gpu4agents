@@ -4,6 +4,11 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.26.3] - 2026-12-20
+
+- The gateway forwards a model's reasoning as it arrives, as Anthropic thinking
+  blocks. It held all of it until the end, so a reasoning model looked hung.
+
 ## [0.26.2] - 2026-12-19
 
 - The gateway forwards a streamed answer as it arrives. It was gathering 64 KB
