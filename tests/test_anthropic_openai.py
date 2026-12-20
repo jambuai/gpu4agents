@@ -474,6 +474,19 @@ def test_stream_falls_back_to_reasoning_when_no_content():
     assert "".join(texts) == "Let me think. 42"
 
 
+def test_stream_forwards_reasoning_as_thinking_before_the_answer_exists():
+    def upstream():
+        yield from _sse({"id": "c", "model": "m", "choices": [
+            {"index": 0, "delta": {"reasoning_content": "Let me think"}, "finish_reason": None}]})
+        raise AssertionError("read past the first chunk before forwarding it")
+
+    out = openai_sse_to_anthropic(upstream())
+    seen = b""
+    while b"thinking_delta" not in seen:
+        seen += next(out)
+    assert b"Let me think" in seen
+
+
 def test_stream_prefers_content_over_reasoning():
     # reasoning streams first, then real content arrives: only content is text.
     chunks = _sse(

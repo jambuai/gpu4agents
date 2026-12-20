@@ -374,7 +374,7 @@ class _Blocks:
     def __init__(self):
         self.next_index = 0
         self.open_index: Optional[int] = None
-        self.open_kind: Optional[str] = None  # "text" | "tool"
+        self.open_kind: Optional[str] = None  # "thinking" | "text" | "tool"
         self.tool_index: dict[int, int] = {}  # openai tool index -> anthropic index
 
     def _close(self) -> Iterator[bytes]:
@@ -392,6 +392,16 @@ class _Blocks:
             yield _event("content_block_start", {
                 "type": "content_block_start", "index": self.open_index,
                 "content_block": {"type": "text", "text": ""}})
+
+    def thinking(self) -> Iterator[bytes]:
+        if self.open_kind != "thinking":
+            yield from self._close()
+            self.open_index = self.next_index
+            self.next_index += 1
+            self.open_kind = "thinking"
+            yield _event("content_block_start", {
+                "type": "content_block_start", "index": self.open_index,
+                "content_block": {"type": "thinking", "thinking": ""}})
 
     def tool(self, oai_index: int, call_id: str, name: str) -> Iterator[bytes]:
         if oai_index in self.tool_index:
@@ -417,7 +427,7 @@ def openai_sse_to_anthropic(chunks: Iterable[bytes]) -> Iterator[bytes]:
     output_tokens = 0
     input_tokens = 0
     emitted = False               # any text or tool block opened
-    reasoning_parts: list[str] = []  # buffered fallback, used only if nothing else came
+    reasoning_parts: list[str] = []  # repeated as text if nothing else came
 
     for chunk in _iter_sse_data(chunks):
         if chunk is None:  # [DONE]
@@ -440,6 +450,15 @@ def openai_sse_to_anthropic(chunks: Iterable[bytes]) -> Iterator[bytes]:
 
         for choice in chunk.get("choices") or []:
             delta = choice.get("delta") or {}
+            # Forwarded as it arrives: a reasoning model can think for a minute
+            # before the answer, and buffering it looked like a hung request.
+            reason = delta.get("reasoning_content") or delta.get("reasoning")
+            if reason:
+                reasoning_parts.append(reason)
+                yield from blocks.thinking()
+                yield _event("content_block_delta", {
+                    "type": "content_block_delta", "index": blocks.open_index,
+                    "delta": {"type": "thinking_delta", "thinking": reason}})
             text = delta.get("content")
             if text:
                 # Stream the delta verbatim (inter-token whitespace is real
@@ -461,9 +480,6 @@ def openai_sse_to_anthropic(chunks: Iterable[bytes]) -> Iterator[bytes]:
                     yield _event("content_block_delta", {
                         "type": "content_block_delta", "index": blocks.tool_index[oai_index],
                         "delta": {"type": "input_json_delta", "partial_json": args}})
-            reason = delta.get("reasoning_content") or delta.get("reasoning")
-            if reason:
-                reasoning_parts.append(reason)
             if choice.get("finish_reason"):
                 finish_reason = choice["finish_reason"]
 
