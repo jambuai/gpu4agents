@@ -933,12 +933,11 @@ class Engine:
                 if not recreate:
                     self.echo(f"= reusing instance {state.instance_id} ({state.state})")
                     self.store.save(state)
-                    if not wait:
-                        return state
-                    state = self.ensure_ready(state=state)
-                    # The machine is up and the watchdog reachable: push any
-                    # lifecycle/budget edit the reused instance would otherwise
-                    # keep ignoring (the reported policy-drift bug).
+                    if wait:
+                        # ensure_ready reconciles the watchdog policy itself.
+                        return self.ensure_ready(state=state)
+                    # No wait: still push an edited policy to a machine that is
+                    # already up, so --no-wait does not silently keep the old cap.
                     self._report_policy_sync(self.sync_watchdog_policy(state))
                     return state
                 self.echo(f"~ replacing instance {state.instance_id}")
@@ -1261,6 +1260,11 @@ class Engine:
             self.store.save(state)
 
             self._connect_watchdog(state)
+            # Reconcile gpu.yaml policy onto the (now reachable) watchdog before
+            # the long runtime wait, so a machine that is reused, restarted from
+            # stopped, or brought up for a run/job/pool enforces the current cap
+            # and timeouts rather than the ones it booted with.
+            self._report_policy_sync(self.sync_watchdog_policy(state))
             self._start_fetch(state)
 
             if self.runtime.service or self.config.has_services:
@@ -1427,19 +1431,22 @@ class Engine:
         the differences over the authenticated /identify route, recording the
         change for audit. Best-effort: an unreachable watchdog is a no-op.
         """
-        result: dict = {"changed": {}, "reachable": False}
+        result: dict = {"changed": {}, "reachable": False, "reason": "disabled", "decision": None}
         if not self.config.lifecycle.watchdog.enabled:
             return result
         client = self.beacon(state)
         if client is None:
+            result["reason"] = "no_watchdog_endpoint"
             return result
         remote = client.try_state()
-        if remote is None:
+        if not isinstance(remote, dict):
+            result["reason"] = "unreachable"
             return result
         result["reachable"] = True
         local = self.policy_config(state.hourly_cost_usd).to_dict()
         changed = policy.diff_policy(local, remote.get("policy") or {})
         if not changed:
+            result["reason"] = "in_sync"
             return result
         pushed = client.identify(
             state.instance_id or "",
@@ -1448,14 +1455,27 @@ class Engine:
         )
         if pushed is None:  # lost the watchdog between the read and the write
             result["reachable"] = False
+            result["reason"] = "unreachable"
             return result
         result["changed"] = changed
+        result["reason"] = "synced"
         self.events.emit(ev.POLICY_SYNCED, changes=changed)
+        # Re-read so the caller can warn when the new policy makes the guard
+        # stop or destroy the machine on its next tick (a tightened cap/timeout).
+        after = client.try_state()
+        if isinstance(after, dict):
+            result["decision"] = after.get("decision")
         return result
 
     def _report_policy_sync(self, result: dict) -> None:
         for field, change in (result.get("changed") or {}).items():
             self.echo(f"~ watchdog policy: {field} {change['old']} -> {change['new']}")
+        decision = result.get("decision") or {}
+        if decision.get("action") in (policy.ACTION_STOP, policy.ACTION_DESTROY):
+            self.echo(
+                f"! this change makes the watchdog {decision['action']} the machine now "
+                f"({decision.get('reason')})"
+            )
 
     def policy_sync(self) -> dict:
         """Reconcile the live watchdog's lifecycle/budget policy with gpu.yaml.
@@ -1463,12 +1483,20 @@ class Engine:
         The explicit form of what a reused `gpu setup` now does, for when the
         user edited a cap or timeout and does not want to re-run setup.
         """
-        state = self._reconcile(self.store.load())
-        if not state.has_instance():
-            return {"changed": {}, "reachable": False, "instance_id": None}
-        result = self.sync_watchdog_policy(state)
-        result["instance_id"] = state.instance_id
-        return result
+        with self.store.process_lock():
+            state = self._reconcile(self.store.load())
+            self.store.save(state)
+            if not state.has_instance():
+                return {
+                    "changed": {},
+                    "reachable": False,
+                    "reason": "no_instance",
+                    "decision": None,
+                    "instance_id": None,
+                }
+            result = self.sync_watchdog_policy(state)
+            result["instance_id"] = state.instance_id
+            return result
 
     def _start_fetch(self, state: RuntimeState) -> None:
         """Have the watchdog fetch the weights; the launcher waits for them."""
@@ -2575,6 +2603,9 @@ class Engine:
         state, busy = self._observe()
 
         cfg = self.policy_config(state.hourly_cost_usd)
+        # The true local policy, before the idle-blind shim below blanks a field
+        # for the decision only: drift must compare what gpu.yaml actually asks.
+        clean_policy = cfg.to_dict()
         idle_skipped = self._idle_blind(state)
         if idle_skipped:
             cfg.idle_timeout_s = None
@@ -2586,6 +2617,8 @@ class Engine:
         client = self.beacon(state)
         if client is not None:
             remote = client.try_state()
+        remote_policy = remote.get("policy") if isinstance(remote, dict) else None
+        drift = policy.diff_policy(clean_policy, remote_policy) if remote_policy else {}
 
         return {
             "provider": self.provider.name,
@@ -2618,7 +2651,13 @@ class Engine:
                 for w in state.workloads.values()
             ],
             "decision": decision.to_dict(),
-            "policy": cfg.to_dict(),
+            "policy": clean_policy,
+            # Fields where gpu.yaml and the live watchdog disagree: [field, local,
+            # machine]. Empty when the watchdog cannot be read (nothing to compare).
+            "policy_drift": [
+                [field, change["new"], change["old"]] for field, change in drift.items()
+            ],
+            "policy_drift_fix": "gpu policy sync" if drift else None,
             "watchdog": {
                 "enabled": self.config.lifecycle.watchdog.enabled,
                 "installed": state.watchdog.installed,

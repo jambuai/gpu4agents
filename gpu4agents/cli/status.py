@@ -10,7 +10,6 @@ from rich.text import Text
 
 from ..core.durations import format_duration
 from ..core.errors import JambuError
-from ..core.policy import diff_policy
 from ._common import (
     console,
     fmt_money,
@@ -49,23 +48,6 @@ def status_command(
         console.rule(style="dim")
 
 
-def policy_drift(payload: dict) -> list[tuple]:
-    """Fields where the local policy and the live watchdog's disagree.
-
-    Returns ``(field, local_value, machine_value)`` tuples. Empty when the
-    watchdog is unreachable (nothing to compare) or the two agree.
-    """
-    remote_state = (payload.get("watchdog") or {}).get("remote_state")
-    if not remote_state:
-        return []
-    local = payload.get("policy") or {}
-    remote = remote_state.get("policy") or {}
-    return [
-        (field, change["new"], change["old"])
-        for field, change in diff_policy(local, remote).items()
-    ]
-
-
 def _render(payload: dict) -> None:
     decision = payload.get("decision") or {}
     watchdog = payload.get("watchdog") or {}
@@ -92,10 +74,10 @@ def _render(payload: dict) -> None:
         ("guard", _guard(decision, payload)),
     ]
     console.print(kv_table("Runtime", rows))
-    drift = policy_drift(payload)
+    drift = payload.get("policy_drift") or []
     if drift:
         fields = "; ".join(
-            f"{field}: local {local}, machine {remote}" for field, local, remote in drift
+            f"{field}: local {local}, machine {machine}" for field, local, machine in drift
         )
         console.print(
             Text(

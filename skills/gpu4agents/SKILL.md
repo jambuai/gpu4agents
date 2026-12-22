@@ -72,6 +72,7 @@ This writes this skill and registers the `gpu` MCP server for that agent. The to
 | state, cost, idle time | `gpu_status` | `gpu --json status` |
 | boot / server / watchdog logs | `gpu_logs(source)` | `gpu --json logs --source onstart` |
 | keep up through a quiet stretch | `gpu_lock` / `gpu_unlock` | `gpu lock --for 2h` / `gpu unlock` |
+| apply a gpu.yaml policy edit to a live machine | `gpu_policy_sync` | `gpu policy sync` |
 | stop (keep disk) | `gpu_stop` | `gpu --json stop` |
 | delete | `gpu_destroy(confirm=true)` | `gpu --json destroy --yes` |
 | run your code on the GPU | `gpu_job_run(command, dir)` | `gpu job run -- CMD` |

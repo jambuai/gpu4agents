@@ -927,6 +927,7 @@ conn = ensure_gpu()
           <tr><td><code>gpu_job_run</code> · <code>_status</code> · <code>_pull</code> · <code>_cancel</code></td><td>run code on the GPU and bring the outputs back</td><td class="yes">yes</td></tr>
           <tr><td><code>gpu_logs</code></td><td>runtime, onstart, watchdog or provider log</td><td class="no">no</td></tr>
           <tr><td><code>gpu_lock</code> / <code>gpu_unlock</code></td><td>keep the machine up through a quiet period</td><td>while locked</td></tr>
+          <tr><td><code>gpu_policy_sync</code></td><td>push a gpu.yaml cap/timeout edit to the live watchdog</td><td>may stop now</td></tr>
           <tr><td><code>gpu_stop</code></td><td>stop now; restart takes about a minute; says when the disk keeps billing (<code>still_billing</code>)</td><td>ends GPU time</td></tr>
           <tr><td><code>gpu_destroy</code></td><td>delete; needs <code>confirm=true</code></td><td>ends all</td></tr>
           <tr><td><code>gpu_ls</code></td><td>every machine in the account, from any project</td><td class="no">no</td></tr>
