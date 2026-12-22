@@ -72,6 +72,7 @@ def test_guard_never_crashes_when_inspection_fails(engine, monkeypatch):
 
     engine.config.runtime.engine = "vllm"
     engine.config.runtime.max_num_seqs = None
+    engine.config.runtime.context_length = 204800  # long enough to reach the inspection
 
     def boom(*a, **k):
         raise RuntimeError("no network")
@@ -80,6 +81,21 @@ def test_guard_never_crashes_when_inspection_fails(engine, monkeypatch):
     msgs = _capture(engine)
     engine._warn_unbounded_hybrid_seqs()  # must not raise
     assert msgs == []
+
+
+def test_guard_skips_inspection_for_short_context(engine, monkeypatch):
+    # The Mamba-cache OOM is a long-context problem: at a modest context the
+    # inspection (an HF round trip on the rent hot path) is not worth doing.
+    import gpu4agents.core.model_inspect as mi
+
+    engine.config.runtime.engine = "vllm"
+    engine.config.runtime.max_num_seqs = None
+    engine.config.runtime.context_length = 8192
+    called = []
+    monkeypatch.setattr(mi, "inspect_model", lambda *a, **k: called.append(1))
+    msgs = _capture(engine)
+    engine._warn_unbounded_hybrid_seqs()
+    assert msgs == [] and called == []
 
 
 def test_guard_skips_non_vllm_engines(engine, monkeypatch):

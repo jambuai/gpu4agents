@@ -85,6 +85,16 @@ def test_merge_writes_a_backup(tmp_path):
     assert (tmp_path / "gpu.yaml.bak").read_text() == original
 
 
+def test_merge_keeps_the_true_original_in_bak_across_two_writes(tmp_path):
+    # A second --write must not overwrite the backup with the already-modified
+    # file: the .bak has to stay the real baseline so the change is reversible.
+    cfg = _write(tmp_path / "gpu.yaml", "runtime:\n  engine: vllm\n")
+    original = cfg.read_text()
+    merge_runtime_overrides(cfg, {"context_length": 4096})
+    merge_runtime_overrides(cfg, {"context_length": 8192})
+    assert (tmp_path / "gpu.yaml.bak").read_text() == original
+
+
 def test_merge_targets_the_gpu_runtime_section_in_a_shared_doc(tmp_path):
     # A gpu.yaml shared with other Jambu tools nests our config under gpu_runtime:.
     cfg = _write(tmp_path / "gpu.yaml", (
@@ -110,3 +120,43 @@ def test_merge_rejects_a_non_mapping_runtime(tmp_path):
     cfg = _write(tmp_path / "gpu.yaml", "runtime: not-a-mapping\n")
     with pytest.raises(ConfigError):
         merge_runtime_overrides(cfg, {"context_length": 4096})
+
+
+# -- the --write command path, end to end -----------------------------------
+
+
+def test_write_command_flags_an_overwritten_context_length(write_config, monkeypatch):
+    """`--write` without `--context` resets context_length to the default; the
+    command records that so a deliberate value is not lost quietly."""
+    import json as _json
+    import os
+
+    from typer.testing import CliRunner
+
+    import gpu4agents.cli.recommend as R
+    from gpu4agents.cli.main import app
+    from gpu4agents.core.credentials import CredentialResolver
+    from gpu4agents.core.engine import Engine
+    from fakes import FakeProvider
+
+    cfg = write_config(runtime={"engine": "vllm", "context_length": 200000})
+    cfg_path = cfg.project_dir / "gpu.yaml"
+    eng = Engine(cfg, provider=FakeProvider(cfg, CredentialResolver(cfg.project_dir)))
+
+    insp = SimpleNamespace(supports_mtp=False, n_full_attn_layers=None, n_hidden_layers=32)
+    result = {"recommended_max_num_seqs": None, "speedup_path": None,
+              "fits": True, "model": "org/m", "best": None, "offers": [], "suggestions": []}
+    monkeypatch.setattr(R, "inspect_model", lambda *a, **k: insp)
+    monkeypatch.setattr(R, "size_vram", lambda *a, **k: (16.0, {}))
+    monkeypatch.setattr(R, "build_recommendation", lambda *a, **k: result)
+    monkeypatch.setattr(eng, "offers", lambda **k: [])
+    monkeypatch.setattr(R, "get_context",
+                        lambda ctx: SimpleNamespace(engine=lambda: eng, json=True))
+
+    monkeypatch.chdir(cfg.project_dir)
+    res = CliRunner().invoke(app, ["recommend", "--model", "org/m", "--context", "8192",
+                                   "--agents", "1", "--write"])
+    assert res.exit_code == 0, res.output
+    out = _json.loads(res.output)
+    assert out["written"]["context_changed_from"] == 200000
+    assert yaml.safe_load(cfg_path.read_text())["gpu_runtime"]["runtime"]["context_length"] == 8192

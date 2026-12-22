@@ -988,7 +988,11 @@ def merge_runtime_overrides(path: Path, overrides: dict[str, Any]) -> dict:
         else:
             runtime[key] = value
 
-    path.with_name(path.name + ".bak").write_text(text)
+    # Back up the true original, once: a second --write must not overwrite the
+    # backup with the already-modified file and lose the real baseline.
+    backup = path.with_name(path.name + ".bak")
+    if not backup.exists():
+        backup.write_text(text)
     path.write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
     return runtime
 

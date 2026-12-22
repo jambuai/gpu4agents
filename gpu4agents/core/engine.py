@@ -995,6 +995,11 @@ class Engine:
         cfg = self.config
         if cfg.runtime.engine != "vllm" or cfg.runtime.max_num_seqs is not None:
             return
+        # The Mamba-cache OOM is a long-context problem: at a modest context even
+        # the default max_num_seqs usually fits. Skip the inspection (an HF round
+        # trip on the rent hot path) below a long-context threshold.
+        if (cfg.runtime.context_length or 0) < 32768:
+            return
         try:
             from .credentials import CredentialResolver
             from .model_inspect import hybrid_seqs_warning, inspect_model
@@ -2168,7 +2173,20 @@ class Engine:
         req = requester or (
             lambda: http_decode_request(base_url, api_key, model, prompt, max_tokens)
         )
-        result = run_benchmark(req, requests=requests, estimate_tok_s=estimate_tok_s)
+        try:
+            result = run_benchmark(req, requests=requests, estimate_tok_s=estimate_tok_s)
+        except ValueError as exc:
+            # No usable samples (the endpoint returned no tokens).
+            raise ConfigError(f"benchmark produced no usable result: {exc}") from exc
+        except Exception as exc:  # noqa: BLE001 - a dead/404 endpoint must not traceback
+            # Reached most often when the model serves only /v1/chat/completions,
+            # or the endpoint is not answering yet. A clean error, never a
+            # traceback - especially after `gpu setup --benchmark` already paid
+            # to provision.
+            raise ConfigError(
+                f"benchmark request to {base_url} failed: {exc}. The model may serve only "
+                "/v1/chat/completions, or may not be ready yet (check `gpu eta`)."
+            ) from exc
         out = result.to_dict()
         out["model"] = model
         out["endpoint"] = base_url

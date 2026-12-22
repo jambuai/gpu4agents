@@ -89,3 +89,36 @@ def test_engine_benchmark_refuses_without_a_machine(engine):
 
     with pytest.raises(ConfigError):
         engine.benchmark(requester=lambda: (1, 1.0))
+
+
+def test_engine_benchmark_turns_http_errors_into_a_clean_error(engine, monkeypatch):
+    # A dead or /v1/completions-less endpoint must surface a JambuError, never a
+    # raw traceback - especially after `gpu setup --benchmark` already paid.
+    import httpx
+
+    from gpu4agents.core.errors import JambuError
+
+    engine.config.runtime.engine = "vllm"
+    state = engine.setup(wait=False)
+    state.endpoint = "http://1.2.3.4:8000"
+    monkeypatch.setattr(engine, "_observe", lambda: (state, False))
+
+    def boom():
+        raise httpx.ConnectError("connection refused")
+
+    with pytest.raises(JambuError):
+        engine.benchmark(requester=boom)
+
+
+def test_engine_benchmark_turns_no_usable_samples_into_a_clean_error(engine, monkeypatch):
+    from gpu4agents.core.errors import JambuError
+
+    engine.config.runtime.engine = "vllm"
+    state = engine.setup(wait=False)
+    state.endpoint = "http://1.2.3.4:8000"
+    monkeypatch.setattr(engine, "_observe", lambda: (state, False))
+
+    # Every request returns zero tokens -> summarize() raises ValueError, which
+    # the engine must convert rather than let bubble.
+    with pytest.raises(JambuError):
+        engine.benchmark(requester=lambda: (0, 1.0))

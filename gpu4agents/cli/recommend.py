@@ -492,12 +492,18 @@ def recommend_command(
         if cfg_path is None:
             handle(ConfigError("no gpu.yaml found to write to; run `gpu init` first"))
             return
+        # The recommendation only holds for the context it sized, so --write sets
+        # context_length to --context. Say so when that overwrites a different
+        # value the file already had, so a deliberate setting is not lost quietly.
+        prior_ctx = cfg.runtime.context_length
         try:
             merged = merge_runtime_overrides(cfg_path, overrides)
         except JambuError as exc:
             handle(exc)
             return
         result["written"] = {"path": str(cfg_path), "runtime": merged}
+        if prior_ctx is not None and prior_ctx != context_length:
+            result["written"]["context_changed_from"] = prior_ctx
 
     if as_json:
         print_json(result)
@@ -565,3 +571,8 @@ def recommend_command(
         console.print(Text(
             f"  wrote runtime to {w['path']} ({applied}); backup at {w['path']}.bak - "
             "review before you rent", style="cyan"))
+        if "context_changed_from" in w:
+            console.print(Text(
+                f"  note: context_length was {w['context_changed_from']}, now "
+                f"{context_length} (pass --context to keep a different value)",
+                style="yellow"))

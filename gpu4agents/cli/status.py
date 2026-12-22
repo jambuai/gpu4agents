@@ -301,10 +301,12 @@ def benchmark_command(
     requests: int = typer.Option(3, "--requests", min=1, help="Decode requests to time."),
     max_tokens: int = typer.Option(128, "--max-tokens", min=1, help="Output tokens per request."),
 ) -> None:
-    """Measure the live endpoint's real decode tok/s and compare it to the estimate.
+    """Measure the live endpoint's real end-to-end tok/s on the card you rented.
 
-    `gpu recommend` prints a memory-bound estimate; this measures it on the card
-    you rented. Each request spends a little of the running machine's paid time.
+    `gpu recommend` prints a memory-bound *estimate* of decode speed; this is the
+    measured number to hold it against. It is end-to-end (output tokens over wall
+    time, so it includes prefill and the network hop), the mean of each request's
+    own rate. Each request spends a little of the running machine's paid time.
     """
     context = get_context(ctx)
     try:
@@ -316,14 +318,16 @@ def benchmark_command(
         print_json(payload)
         return
     console.print(
-        f"measured {payload['tok_s']} tok/s over {payload['requests']} request(s) on "
-        f"{payload['model']} ({payload['total_output_tokens']} tokens in "
-        f"{payload['total_seconds']}s, mean of per-request rates)"
+        f"measured {payload['tok_s']} tok/s end-to-end over {payload['requests']} "
+        f"request(s) on {payload['model']} ({payload['total_output_tokens']} tokens in "
+        f"{payload['total_seconds']}s, mean of per-request rates; includes prefill)"
     )
     est = payload.get("estimate_tok_s")
     if est:
         ratio = payload["tok_s"] / est if est else 0
-        console.print(f"  estimate was ~{est} tok/s ({ratio:.0%} of estimate measured)")
+        console.print(f"  recommend's estimate was ~{est} tok/s ({ratio:.0%} of it measured)")
+    else:
+        console.print("  compare against the tok/s `gpu recommend` estimated for this card")
 
 
 def eta_command(ctx: typer.Context) -> None:
