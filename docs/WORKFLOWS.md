@@ -26,7 +26,8 @@ not a claim of model parity, universal model compatibility or unrestricted
 permissions.
 
 The README's [standalone example](../README.md#claude-code-standalone) shows
-the basic user-directed launch sequence. Use ordinary client permissions, review
+the basic user-directed launch sequence. The [Portuguese runbook](RUNBOOK.md)
+walks through installation, provider connection, sizing and shutdown. Use ordinary client permissions, review
 changes and test the resulting code.
 
 ## Serve a model

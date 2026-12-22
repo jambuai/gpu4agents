@@ -66,7 +66,7 @@ gpu claude
 gpu destroy
 ```
 
-Requires Claude Code installed separately and a compatible model that supports the tools the workflow needs. Model quality and tool-calling behavior vary. Separate provider-authenticated Claude sessions are available for ordinary coding and review tasks with independent credentials, permissions and billing. [Workflow guide](docs/WORKFLOWS.md#claude-code-standalone).
+Requires Claude Code installed separately and a compatible model that supports the tools the workflow needs. Model quality and tool-calling behavior vary. Separate provider-authenticated Claude sessions are available for ordinary coding and review tasks with independent credentials, permissions and billing. [Workflow guide](docs/WORKFLOWS.md#claude-code-standalone) · [Step-by-step runbook (pt-BR)](docs/RUNBOOK.md).
 
 ### Model serving
 
