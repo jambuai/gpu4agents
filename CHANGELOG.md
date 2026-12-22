@@ -11,7 +11,6 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ### Added
 - **`gpu recommend` now tells you when a throughput floor it can't meet at the default dtype is reachable with FP8 (and MTP), and prints the vLLM args to get there.** Decode is memory-bound, so FP8 weights (one byte per parameter instead of two) roughly double the estimate. When `--min-throughput` misses at bf16 but an FP8 estimate on a fitting, FP8-capable card (native FP8 needs compute capability ≥ 8.9 — Ada/Hopper/Blackwell) would clear it, `gpu recommend` reports "reachable with FP8" and the card, instead of a flat "no offer meets". If the model ships MTP (multi-token-prediction) weights it adds MTP speculative decoding to the suggested args (`speculative_config method=mtp`). Measured on an H200 NVL, `Qwensploit-V2-27B` runs ~71 tok/s at bf16 (below a 100 floor) and 125–148 tok/s single-stream with FP8+MTP — so the floor the tool used to call impossible is reachable. The printed tok/s stays a memory-bound estimate to confirm with a benchmark; the FP8 path is offered only when you have not pinned `--quant`.
->>>>>>> origin/main
 
 ## [0.30.1] - 2026-12-22
 
