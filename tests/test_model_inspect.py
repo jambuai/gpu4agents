@@ -330,6 +330,93 @@ def test_active_params_is_none_without_a_total():
     assert insp.active_params is None
 
 
+def _hybrid_inspection(config, total_params=None, dtype="float16"):
+    from gpu4agents.core.model_inspect import ModelInspection, _bytes_per_param_for
+    return ModelInspection(
+        repo_id="x/hybrid", revision="main", hf_config=config, model_type="qwen3_5",
+        architectures=["Qwen3_5ForConditionalGeneration"], is_hybrid_attention=True,
+        total_params=total_params, param_dtype=dtype,
+        bytes_per_param=_bytes_per_param_for(dtype, None),
+    )
+
+
+def test_hybrid_kv_counts_only_full_attention_layers_from_layer_types():
+    # Qwen3.5: 64 layers, full_attention every 4th -> 16 KV-bearing layers.
+    layer_types = ["linear_attention", "linear_attention", "linear_attention",
+                   "full_attention"] * 16
+    insp = _hybrid_inspection({
+        "num_hidden_layers": 64, "num_attention_heads": 24, "num_key_value_heads": 4,
+        "head_dim": 256, "full_attention_interval": 4, "layer_types": layer_types,
+    })
+    assert insp.n_full_attn_layers == 16
+    assert insp.kv_layers == 16  # not 64
+
+
+def test_hybrid_falls_back_to_full_attention_interval():
+    insp = _hybrid_inspection({
+        "num_hidden_layers": 48, "num_attention_heads": 24, "num_key_value_heads": 4,
+        "head_dim": 128, "full_attention_interval": 4,
+    })
+    assert insp.n_full_attn_layers == 12  # 48 / 4
+    assert insp.kv_layers == 12
+
+
+def test_hybrid_with_no_pattern_stays_conservative():
+    # A hybrid we can't read the pattern for keeps every layer (overestimate),
+    # rather than guessing a fraction that could under-rent.
+    insp = _hybrid_inspection({
+        "num_hidden_layers": 32, "num_attention_heads": 24, "num_key_value_heads": 4,
+        "head_dim": 128,
+    })
+    assert insp.n_full_attn_layers is None
+    assert insp.kv_layers == 32
+
+
+def test_dense_model_kv_layers_is_every_layer():
+    insp = _inspection_with_config(
+        {"num_hidden_layers": 32, "num_attention_heads": 32, "hidden_size": 4096})
+    assert insp.n_full_attn_layers is None
+    assert insp.kv_layers == 32
+
+
+def test_sliding_window_model_keeps_every_layer():
+    # Gemma3-style: layer_types alternate sliding_attention / full_attention, but
+    # it is NOT a Mamba hybrid and the sliding layers DO hold a KV cache. The
+    # reduction must not apply (dropping them would under-size and OOM on rent).
+    from gpu4agents.core.model_inspect import ModelInspection, _bytes_per_param_for
+    layer_types = (["sliding_attention"] * 5 + ["full_attention"]) * 10  # 60 layers
+    insp = ModelInspection(
+        repo_id="google/gemma-3", revision="main", model_type="gemma3",
+        architectures=["Gemma3ForConditionalGeneration"], is_hybrid_attention=False,
+        total_params=27_000_000_000, param_dtype="bfloat16",
+        bytes_per_param=_bytes_per_param_for("bfloat16", None),
+        hf_config={"num_hidden_layers": 60, "num_attention_heads": 32,
+                   "num_key_value_heads": 8, "head_dim": 128, "layer_types": layer_types},
+    )
+    assert insp.n_full_attn_layers is None  # no reduction for a non-hybrid
+    assert insp.kv_layers == 60
+
+
+def test_hybrid_agentic_vram_is_a_fraction_of_the_all_layers_number():
+    layer_types = ["linear_attention", "linear_attention", "linear_attention",
+                   "full_attention"] * 16
+    hybrid = _hybrid_inspection({
+        "num_hidden_layers": 64, "num_attention_heads": 24, "num_key_value_heads": 4,
+        "head_dim": 256, "layer_types": layer_types,
+    }, total_params=27_000_000_000)
+    # Same dims but sized as if every layer bore KV (the old behaviour).
+    all_layers = hybrid.agentic_min_vram_gb(204800, 1)
+    assert all_layers is not None
+    # A dense twin (no hybrid flag, no layer_types) at 64 layers for comparison.
+    dense = _inspection_with_config(
+        {"num_hidden_layers": 64, "num_attention_heads": 24,
+         "num_key_value_heads": 4, "head_dim": 256}, total_params=27_000_000_000,
+        dtype="float16")
+    # Counting 16 KV layers instead of 64 saves ~3/4 of the KV cache (~40 GB at
+    # this context), which is what turns a false "no fit" into a fit.
+    assert dense.agentic_min_vram_gb(204800, 1) - all_layers > 35
+
+
 def test_active_fraction_applies_to_any_total():
     # The MoE fraction is exposed so a caller can apply it to a param count
     # that came from --params-billions, not only the inspected total.
