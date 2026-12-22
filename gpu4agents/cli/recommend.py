@@ -389,6 +389,30 @@ def _suggestions(inspection, weight_gb, context, agents, offers, budget, fitting
     return out
 
 
+def build_runtime_overrides(result: dict, inspection, context_length: int) -> dict:
+    """Turn a recommendation into the gpu.yaml runtime keys that serve it.
+
+    Always sets the context length. Adds ``max_num_seqs`` when the model is a
+    hybrid (its Mamba cache needs the cap). Adds MTP speculative decoding
+    whenever the model ships MTP weights — a strict win, so it is automatic.
+    Adds FP8 only when the recommendation needed it to clear the throughput
+    floor (``speedup_path``); FP8 changes quality, so it is never added on its
+    own. ``vllm_args`` is returned as a nested mapping for a deep merge.
+    """
+    overrides: dict = {"context_length": context_length}
+    if result.get("recommended_max_num_seqs"):
+        overrides["max_num_seqs"] = result["recommended_max_num_seqs"]
+    vllm_args: dict = {}
+    path = result.get("speedup_path") or {}
+    if (path.get("vllm_args") or {}).get("quantization"):
+        vllm_args["quantization"] = path["vllm_args"]["quantization"]
+    if getattr(inspection, "supports_mtp", False):
+        vllm_args["speculative_config"] = {"method": "mtp", "num_speculative_tokens": 2}
+    if vllm_args:
+        overrides["vllm_args"] = vllm_args
+    return overrides
+
+
 def recommend_command(
     ctx: typer.Context,
     model: str = typer.Option(..., "--model", help="HuggingFace repo id to size."),
@@ -415,6 +439,12 @@ def recommend_command(
         help="Active params in billions, for a MoE (e.g. 3 for a 30B-A3B). Uses your "
              "exact active-param count instead of the estimate (tok/s stays a "
              "memory-bound ceiling).",
+    ),
+    write: bool = typer.Option(
+        False, "--write",
+        help="Apply the recommendation to gpu.yaml's runtime section (context, "
+             "max_num_seqs, MTP when the model ships it, FP8 when it's needed to "
+             "clear the floor). A .bak backup is kept; review before you rent.",
     ),
     json_flag: bool = typer.Option(False, "--json", help="Machine-readable output on stdout."),
     hf_token_env: str = typer.Option("HF_TOKEN", "--hf-token-env", help="Env var with a HF token."),
@@ -454,6 +484,26 @@ def recommend_command(
     except JambuError as exc:
         handle(exc)
         return
+
+    if write:
+        from ..core.config import find_config, merge_runtime_overrides
+        overrides = build_runtime_overrides(result, insp, context_length)
+        cfg_path = find_config(Path.cwd())
+        if cfg_path is None:
+            handle(ConfigError("no gpu.yaml found to write to; run `gpu init` first"))
+            return
+        # The recommendation only holds for the context it sized, so --write sets
+        # context_length to --context. Say so when that overwrites a different
+        # value the file already had, so a deliberate setting is not lost quietly.
+        prior_ctx = cfg.runtime.context_length
+        try:
+            merged = merge_runtime_overrides(cfg_path, overrides)
+        except JambuError as exc:
+            handle(exc)
+            return
+        result["written"] = {"path": str(cfg_path), "runtime": merged}
+        if prior_ctx is not None and prior_ctx != context_length:
+            result["written"]["context_changed_from"] = prior_ctx
 
     if as_json:
         print_json(result)
@@ -513,3 +563,16 @@ def recommend_command(
         console.print(Text(f"  no fit: {result['reason']}", style="red"))
         for s in result["suggestions"]:
             console.print(f"    - {s}")
+
+    if write and result.get("written"):
+        w = result["written"]
+        applied = ", ".join(f"{k}={v}" for k, v in w["runtime"].items()
+                            if k in ("context_length", "max_num_seqs", "vllm_args"))
+        console.print(Text(
+            f"  wrote runtime to {w['path']} ({applied}); backup at {w['path']}.bak - "
+            "review before you rent", style="cyan"))
+        if "context_changed_from" in w:
+            console.print(Text(
+                f"  note: context_length was {w['context_changed_from']}, now "
+                f"{context_length} (pass --context to keep a different value)",
+                style="yellow"))

@@ -621,3 +621,26 @@ def known_vram_floor(model_id: str) -> Optional[tuple[int, int]]:
         if needle in lowered:
             return floor
     return None
+
+
+def hybrid_seqs_warning(
+    is_hybrid: bool, max_num_seqs: Optional[int], context_length: Optional[int]
+) -> Optional[str]:
+    """Why a hybrid model with no max_num_seqs can OOM on boot, or None.
+
+    A hybrid (Mamba / linear-attention) model keeps a fixed per-sequence state
+    in its linear layers, sized for max_num_seqs sequences. vLLM's default
+    max_num_seqs is large (1024+); on a long context that state alone can
+    exceed VRAM and the server dies at startup — after the machine is already
+    rented. Only the unambiguous case (a hybrid with max_num_seqs unset) is
+    flagged; we do not guess a "too high" threshold we cannot size precisely.
+    """
+    if not is_hybrid or max_num_seqs is not None:
+        return None
+    ctx = f" at context {context_length}" if context_length else ""
+    return (
+        "this is a hybrid (Mamba/linear-attention) model and runtime.max_num_seqs is "
+        f"unset: vLLM's large default can overrun the fixed per-sequence Mamba state{ctx} "
+        "and the server may OOM on boot, after the machine is rented. Set max_num_seqs to "
+        "your real concurrency first (e.g. `gpu recommend --model <id> --agents N --write`)."
+    )

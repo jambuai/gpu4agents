@@ -357,6 +357,11 @@ def setup_command(
             "that price, is rented; if it is gone, nothing is."
         ),
     ),
+    benchmark: bool = typer.Option(
+        False,
+        "--benchmark",
+        help="After the model is ready, measure real decode tok/s (spends a little paid time).",
+    ),
 ) -> None:
     """Provision the instance, install the watchdog and start the model server."""
     context = get_context(ctx)
@@ -374,6 +379,19 @@ def setup_command(
         return
 
     _print_connection(context, engine, state)
+
+    if benchmark and state.endpoint:
+        try:
+            result = engine.benchmark()
+        except JambuError as exc:
+            console.print(Text(f"! benchmark skipped: {exc}", style="yellow"))
+        else:
+            if context.json:
+                print_json({"benchmark": result})
+            else:
+                console.print(Text(
+                    f"\n  benchmark  {result['tok_s']} tok/s decode "
+                    f"({result['requests']} requests, {result['model']})", style="cyan"))
 
 
 def _print_connection(context, engine, state) -> None:

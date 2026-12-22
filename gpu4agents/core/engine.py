@@ -74,6 +74,38 @@ from .state import RuntimeState, StateStore, WatchdogInfo, WorkloadRecord, to_is
 
 Echo = Callable[[str], None]
 
+
+def _serving_load(last_probe: Any) -> Optional[dict]:
+    """Compact serving load from the watchdog's prometheus probe: requests
+    running/waiting and KV-cache fill. Reads vLLM and llama.cpp gauge names, so
+    whichever engine is serving, `gpu status` shows the same shape. ``None`` when
+    there is no probe (no watchdog, or an engine with no /metrics). A multi-probe
+    payload (one per endpoint) is summed for requests and max'd for cache fill.
+    """
+    if not last_probe:
+        return None
+    entries = last_probe if isinstance(last_probe, list) else [last_probe]
+    running = waiting = 0.0
+    cache: Optional[float] = None
+    seen = False
+    for entry in entries:
+        values = (entry or {}).get("values") or {}
+        for name, val in values.items():
+            if name.endswith("num_requests_running") or name.endswith("requests_processing"):
+                running += val; seen = True
+            elif name.endswith("num_requests_waiting") or name.endswith("requests_deferred"):
+                waiting += val; seen = True
+            elif name.endswith("gpu_cache_usage_perc") or name.endswith("kv_cache_usage_ratio"):
+                cache = val if cache is None else max(cache, val)
+                seen = True
+    if not seen:
+        return None
+    return {
+        "requests_running": int(running),
+        "requests_waiting": int(waiting),
+        "kv_cache_pct": round(cache * 100, 1) if cache is not None else None,
+    }
+
 _HOST_NETWORK_FAILURE = re.compile(HOST_NETWORK_FAILURE_PATTERN)
 
 # The weight fetcher the watchdog loads (POST /extend) before the server starts.
@@ -956,6 +988,34 @@ class Engine:
                 "the boot) for an hf/custom model or any configured service."
             )
 
+    def _warn_unbounded_hybrid_seqs(self) -> None:
+        """Best-effort pre-rent guard: warn when serving a hybrid model with no
+        max_num_seqs set (the documented Mamba-cache OOM). Any failure to inspect
+        the model is swallowed — this must never block a legitimate setup."""
+        cfg = self.config
+        if cfg.runtime.engine != "vllm" or cfg.runtime.max_num_seqs is not None:
+            return
+        # The Mamba-cache OOM is a long-context problem: at a modest context even
+        # the default max_num_seqs usually fits. Skip the inspection (an HF round
+        # trip on the rent hot path) below a long-context threshold.
+        if (cfg.runtime.context_length or 0) < 32768:
+            return
+        try:
+            from .credentials import CredentialResolver
+            from .model_inspect import hybrid_seqs_warning, inspect_model
+
+            token = CredentialResolver(cfg.project_dir).get("HF_TOKEN")
+            insp = inspect_model(cfg.model.id, token=token)
+            warning = hybrid_seqs_warning(
+                getattr(insp, "is_hybrid_attention", False),
+                cfg.runtime.max_num_seqs,
+                cfg.runtime.context_length,
+            )
+        except Exception:  # noqa: BLE001 - a sizing hint must never break setup
+            return
+        if warning:
+            self.echo(f"! {warning}")
+
     def setup(
         self,
         *,
@@ -1009,6 +1069,10 @@ class Engine:
 
             # Same refusal for a first provision (no instance to replace).
             self._refuse_no_wait_for_client_deploy(wait)
+
+            # A hybrid model with no max_num_seqs can OOM on boot (its Mamba state
+            # is sized for vLLM's large default). Say so before we rent, not after.
+            self._warn_unbounded_hybrid_seqs()
 
             # -- provision ------------------------------------------------
             token = watchdog_pkg.generate_token()
@@ -2077,6 +2141,57 @@ class Engine:
         """The name clients pass as `model` in OpenAI requests."""
         return self.config.model.served_name or self.config.model.id
 
+    def benchmark(
+        self,
+        prompt: str = "Write a long, detailed explanation of how a CPU executes an instruction.",
+        max_tokens: int = 128,
+        requests: int = 3,
+        estimate_tok_s: Optional[float] = None,
+        requester: Optional[Callable[[], tuple[int, float]]] = None,
+    ) -> dict[str, Any]:
+        """Measure real decode tok/s against the live endpoint.
+
+        Turns `gpu recommend`'s memory-bound estimate into a measurement on the
+        card actually rented. Requires a ready machine with a model endpoint;
+        ``requester`` is injectable so the path tests without a server.
+        """
+        from .benchmark import http_decode_request, run_benchmark
+
+        state, _ = self._observe()
+        if not state.has_instance() or state.state == InstanceState.STOPPED.value:
+            raise ConfigError("no machine is up to benchmark; run `gpu setup` first")
+        if not state.endpoint:
+            raise ConfigError("the machine has no model endpoint yet; wait for `gpu eta` to read ready")
+        if self.config.runtime.engine in ("none", "custom"):
+            raise ConfigError(
+                f"`gpu benchmark` measures a chat endpoint; this project's engine is "
+                f"'{self.config.runtime.engine}'"
+            )
+        base_url = state.endpoint
+        api_key = self.api_key_for(state)
+        model = self.served_model()
+        req = requester or (
+            lambda: http_decode_request(base_url, api_key, model, prompt, max_tokens)
+        )
+        try:
+            result = run_benchmark(req, requests=requests, estimate_tok_s=estimate_tok_s)
+        except ValueError as exc:
+            # No usable samples (the endpoint returned no tokens).
+            raise ConfigError(f"benchmark produced no usable result: {exc}") from exc
+        except Exception as exc:  # noqa: BLE001 - a dead/404 endpoint must not traceback
+            # Reached most often when the model serves only /v1/chat/completions,
+            # or the endpoint is not answering yet. A clean error, never a
+            # traceback - especially after `gpu setup --benchmark` already paid
+            # to provision.
+            raise ConfigError(
+                f"benchmark request to {base_url} failed: {exc}. The model may serve only "
+                "/v1/chat/completions, or may not be ready yet (check `gpu eta`)."
+            ) from exc
+        out = result.to_dict()
+        out["model"] = model
+        out["endpoint"] = base_url
+        return out
+
     def connection(self, state: RuntimeState) -> dict[str, Any]:
         """How an application reaches the model: the stable integration contract."""
         endpoint = state.endpoint
@@ -2986,11 +3101,13 @@ class Engine:
             remote = client.try_state()
         remote_policy = remote.get("policy") if isinstance(remote, dict) else None
         drift = policy.diff_policy(clean_policy, remote_policy) if remote_policy else {}
+        serving = _serving_load(remote.get("last_probe")) if isinstance(remote, dict) else None
 
         return {
             "provider": self.provider.name,
             "instance_id": state.instance_id,
             "state": state.state if state.instance_id else "none",
+            "serving": serving,
             "model": state.model_id or self.config.model.id,
             "endpoint": state.endpoint,
             "base_url": f"{state.endpoint.rstrip('/')}/v1" if state.endpoint else None,
