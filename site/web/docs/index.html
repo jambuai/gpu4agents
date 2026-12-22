@@ -202,6 +202,7 @@
   <div class="layout">
     <aside class="toc" aria-label="On this page">
       <div class="grp">Start</div>
+      <a href="#workflows">Choose a workflow</a>
       <a href="#overview">Overview</a>
       <a href="#quickstart">Quickstart</a>
       <a href="#connect">Connect an account</a>
@@ -234,12 +235,37 @@
     <main id="top">
       <header class="hero">
         <span class="eyebrow">Documentation · v0.33.0</span>
-        <h1>How GPU for Agents works</h1>
-        <p class="lead">A coding agent can only read and write text. With its own GPU it can make images and voices, transcribe audio, run open models and test GPU code on real hardware. <b>GPU for Agents</b> gives it that machine with the controls built in: a budget it can't exceed, a log of every step, and a watchdog on the machine that stops it when the work stops.</p>
+        <h1>GPU for Agents documentation</h1>
+        <p class="lead"><b>GPU for Agents</b> connects agents and applications to cloud GPU infrastructure: standalone model-backed sessions, model APIs, remote jobs and managed job queues. Start with your workload, then use the reference for configuration, lifecycle and integration contracts.</p>
         <details class="mtoc"><summary>On this page</summary><div>
-          <a href="#overview">Overview</a><a href="#quickstart">Quickstart</a><a href="#architecture">Architecture</a><a href="#setup-flow">Process flow</a><a href="#lifecycle">Lifecycle</a><a href="#watchdog">Watchdog</a><a href="#decision">Shutdown rule</a><a href="#data-flow">Data flow</a><a href="#audit">Audit and cost</a><a href="#agents">Coding agents</a><a href="#apps">Applications</a><a href="#serving">Serving</a><a href="#jobs">Jobs</a><a href="#queue">Queue</a><a href="#cli-contract">CLI output</a><a href="#exit-codes">Exit codes</a><a href="#mcp-tools">MCP tools</a><a href="#watchdog-api">Watchdog API</a><a href="#providers">Providers</a><a href="#provider-contract">Adapters</a><a href="#config">Config</a><a href="#security">Security</a><a href="#reference">Reference</a>
+          <a href="#workflows">Choose a workflow</a><a href="#overview">Overview</a><a href="#quickstart">Quickstart</a><a href="#architecture">Architecture</a><a href="#setup-flow">Process flow</a><a href="#lifecycle">Lifecycle</a><a href="#watchdog">Watchdog</a><a href="#decision">Shutdown rule</a><a href="#data-flow">Data flow</a><a href="#audit">Audit and cost</a><a href="#agents">Coding agents</a><a href="#apps">Applications</a><a href="#serving">Serving</a><a href="#jobs">Jobs</a><a href="#queue">Queue</a><a href="#cli-contract">CLI output</a><a href="#exit-codes">Exit codes</a><a href="#mcp-tools">MCP tools</a><a href="#watchdog-api">Watchdog API</a><a href="#providers">Providers</a><a href="#provider-contract">Adapters</a><a href="#config">Config</a><a href="#security">Security</a><a href="#reference">Reference</a>
         </div></details>
       </header>
+
+      <section class="doc" id="workflows">
+        <h2>Choose a workflow</h2>
+        <p class="sub">The same control plane manages compute for four different workloads. Install once, connect a provider account and review the project's price and limits before provisioning.</p>
+        <img src="/media/platform.svg" alt="GPU for Agents platform and workload profiles" width="1040" height="608" style="display:block;max-width:100%;height:auto;margin:20px 0;border-radius:16px" />
+        <div class="grid3">
+          <div class="card em" id="standalone"><h4>Claude Code Standalone</h4><p>Use a compatible independently hosted open-weights model with the existing Claude Code client. The local gateway maintains project-specific routes and adapts protocol when needed. Separate provider-authenticated sessions remain subject to the provider's normal permissions and billing.</p><p><a href="https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#claude-code-standalone">Standalone workflow guide</a></p></div>
+          <div class="card em"><h4>Model serving</h4><p>Chat, vision-language, voice, image, embeddings and custom services, subject to the runtime and model's supported routes.</p><p><a href="#serving">Serving reference</a></p></div>
+          <div class="card em"><h4>GPU jobs</h4><p>Execute a program on rented compute and retrieve completed output artifacts.</p><p><a href="#jobs">Job reference</a></p></div>
+          <div class="card em"><h4>GPU queues</h4><p>Run a bounded pool for recurring jobs, with verified outputs and retries after machine loss.</p><p><a href="#queue">Queue reference</a></p></div>
+          <div class="card em"><h4>Lifecycle and dashboard</h4><p>Track boot progress, request load and instance costs; monitor or reconcile the project with the provider and live lifecycle policy.</p><p><a href="#lifecycle">Lifecycle reference</a></p></div>
+          <div class="card em"><h4>Connect your provider</h4><p>Use built-in Vast.ai, RunPod or Lambda adapters; review a custom adapter for other providers.</p><p><a href="#providers">Provider reference</a></p></div>
+        </div>
+        <h3 id="sizing">Sizing and performance</h3>
+        <img src="/media/sizing.svg" alt="Requirements, recommendation, provision and real measured performance" width="1040" height="312" style="display:block;max-width:100%;height:auto;margin:20px 0;border-radius:16px" loading="lazy" />
+        <div class="tbl"><table>
+          <tr><th>Capability</th><th>Purpose</th></tr>
+          <tr><td><code>gpu recommend</code></td><td>Estimate VRAM and decode rate for a model, context, concurrency and budget; optionally review and apply the runtime recommendation.</td></tr>
+          <tr><td><code>gpu eta</code> / <code>gpu wait</code></td><td>Follow boot progress and readiness independently of the initial setup call.</td></tr>
+          <tr><td><code>gpu benchmark</code></td><td>Measure the running endpoint, separately from an estimate. Paid compute time applies.</td></tr>
+          <tr><td><code>gpu status</code> / <code>gpu dashboard</code></td><td>Inspect serving load, health, project state and cost.</td></tr>
+          <tr><td><code>gpu policy sync</code> / <code>gpu keepalive</code></td><td>Reconcile edited policy and represent an active workload during a quiet period. Hard limits still apply.</td></tr>
+        </table></div>
+        <p>For the release history and exact feature descriptions, see the <a href="https://github.com/jambuai/gpu4agents/blob/main/CHANGELOG.md">changelog</a>.</p>
+      </section>
 
       <!-- ================= OVERVIEW ================= -->
       <section class="doc" id="overview">
@@ -256,7 +282,7 @@
           <tr><td><b>Control</b></td><td>the <code>gpu</code> command (and the MCP tools that wrap it)</td><td>an agent through MCP; an app as a subprocess with <code>--json</code>, reading stdout and the exit code</td></tr>
           <tr><td><b>Data</b></td><td>an OpenAI-compatible HTTP API on the rented machine</td><td>any OpenAI SDK or plain HTTP, with the <code>base_url</code>, <code>api_key</code> and <code>model</code> that <code>gpu setup</code> printed</td></tr>
         </table></div>
-        <p>You never have to stop the GPU yourself. The one thing a client has to handle is a machine that has been stopped: it calls <code>gpu setup</code> again and gets a fresh endpoint.</p>
+        <p>The watchdog manages eligible idle instances. Verify provider billing and retained storage independently. When a remote machine has stopped, a client can run setup again to obtain a fresh endpoint; the local gateway can maintain the project route.</p>
       </section>
 
       <!-- ================= QUICKSTART ================= -->

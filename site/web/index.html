@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>GPU for Agents</title>
-  <meta name="description" content="Your agent rents the GPU it needs, on its own. You pay only while it works: we watch every machine and shut down the idle ones." />
-  <meta property="og:title" content="GPU for Agents: your agent rents the GPU it needs, on its own." />
-  <meta property="og:description" content="You pay only while it works: we watch every machine and shut down the idle ones. Open source, by Jambu.ai." />
+  <title>GPU for Agents — GPU infrastructure for AI agents and applications</title>
+  <meta name="description" content="GPU infrastructure for AI agents and applications. Run Claude Code with your own model, serve models, execute GPU jobs and scale queues with lifecycle controls." />
+  <meta property="og:title" content="GPU for Agents — GPU infrastructure for AI agents and applications" />
+  <meta property="og:description" content="Bring your own models, run GPU workloads and manage cloud compute. Open source, by Jambu.ai." />
   <meta property="og:image" content="https://gpu4agents.jambu.ai/media/poster.jpg" />
   <meta property="og:url" content="https://gpu4agents.jambu.ai/" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -229,6 +229,47 @@
     @media (prefers-reduced-motion: reduce) { .js .reveal { opacity: 1; } .step::before { transition: none; } }
     .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(30px); background: var(--leaf); color: #0A0F0B; font-weight: 700; padding: 10px 18px; border-radius: 10px; opacity: 0; transition: .3s; z-index: 30; pointer-events: none; }
     .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+  
+    /* Workload-led product overview */
+    .hero { min-height: 0; padding: 148px 0 88px; }
+    .hero h1 { font-size: clamp(44px, 6.4vw, 84px); max-width: 1000px; }
+    .hero .lead { max-width: 780px; }
+    .hero .sub { max-width: 940px; }
+    .workflow-section, .performance-section { padding: clamp(54px, 8vw, 96px) 0; }
+    .workflow-section .section-head, .performance-section .section-head { margin-bottom: 30px; gap: 14px; }
+    .workflow-section .lead, .performance-section .lead { max-width: 800px; }
+    .platform-map { border: 1px solid var(--line); border-radius: 22px; background: var(--ground-2); padding: clamp(8px, 2vw, 20px); margin-bottom: 28px; }
+    .platform-map img { display: block; width: 100%; height: auto; max-width: 1040px; margin: 0 auto; }
+    .platform-map:focus-visible { outline: 2px solid var(--leaf); outline-offset: 3px; }
+    .workflow-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .workflow-card { display: flex; flex-direction: column; gap: 14px; padding: clamp(22px, 3vw, 34px); border: 1px solid var(--line); border-radius: 20px; background: var(--ground-2); min-width: 0; }
+    .workflow-card h3 { font-size: clamp(26px, 3vw, 36px); line-height: 1.12; }
+    .workflow-card p, .performance-grid p { color: var(--muted); font-weight: 400; }
+    .workflow-kind { color: var(--lime); font-family: var(--mono); font-size: 12px; letter-spacing: .06em; }
+    .workflow-card a { color: var(--lime); text-decoration: none; margin-top: auto; font-size: 16px; font-weight: 700; }
+    .workflow-card a:hover, .workflow-note a:hover { text-decoration: underline; }
+    .performance-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .performance-grid > div { display: flex; flex-direction: column; gap: 12px; background: var(--ground-2); padding: 20px; border: 1px solid var(--line); border-radius: 16px; min-width: 0; }
+    .performance-grid h3 { font-size: 24px; line-height: 1.15; }
+    .performance-grid p { font-size: 16px; }
+    .performance-grid code { margin-top: auto; font-size: 12px; color: var(--lime); overflow-wrap: anywhere; }
+    .workflow-note { color: var(--muted); margin-top: 20px; font-size: 15px; }
+    .workflow-note a { color: var(--lime); }
+    #workflows, #performance, #install, #guardrails, #how, #providers, #video { scroll-margin-top: 80px; }
+    @media (max-width: 920px) {
+      .performance-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      nav ul { gap: 16px; }
+    }
+    @media (max-width: 840px) { nav ul { display: none; } }
+    @media (max-width: 600px) {
+      .hero { padding: 112px 0 70px; }
+      .hero h1 { font-size: clamp(40px, 11vw, 56px); }
+      .hud { display: none; }
+      .workflow-grid, .performance-grid { grid-template-columns: minmax(0, 1fr); }
+      .platform-map { padding: 5px; border-radius: 12px; overflow-x: auto; }
+      .platform-map img { min-width: 680px; }
+    }
+
   </style>
   <script>document.documentElement.classList.add("js");</script>
 </head>
@@ -240,9 +281,9 @@
         GPU for Agents
       </a>
       <ul>
-        <li><a href="#video">Video</a></li>
+        <li><a href="#workflows">Workflows</a></li>
         <li><a href="#how">How it works</a></li>
-        <li><a href="#guardrails">Guardrails</a></li>
+        <li><a href="#guardrails">Lifecycle</a></li>
         <li><a href="#install">Install</a></li>
         <li><a href="#providers">Providers</a></li>
         <li><a href="/docs/">Docs</a></li>
@@ -254,27 +295,83 @@
   <header class="hero" id="top">
     <canvas id="field" aria-hidden="true"></canvas>
     <div class="wrap">
-      <span class="eyebrow reveal">GPU for Agents · open source</span>
-      <h1><span class="line reveal">Your agent rents the GPU it needs, on its own.</span></h1>
-      <p class="sub reveal">You pay only while it works: we watch every machine and shut down the idle ones.</p>
-      <p class="lead reveal">Claude Code, Codex, Gemini CLI or Cursor rents a GPU from the provider you pick, serves a model behind an OpenAI-compatible API and runs its experiment. The machine stops when the work does, even after the conversation ends.</p>
+      <span class="eyebrow reveal">Open-source GPU control plane</span>
+      <h1><span class="line reveal">GPU infrastructure for AI agents and applications.</span></h1>
+      <p class="sub reveal">Bring your own models. Run GPU workloads. Control the lifecycle.</p>
+      <p class="lead reveal">One control plane for Claude Code Standalone, model APIs, remote jobs and elastic GPU queues. Choose the provider, set the budget and measure the performance of your workload.</p>
       <div class="cta reveal">
-        <a class="btn primary" href="#install">Install in your agent</a>
-        <a class="btn" href="#video"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z" fill="currentColor"/></svg> Watch the 1-minute video</a>
+        <a class="btn primary" href="#install">Get started</a>
+        <a class="btn" href="#workflows">Explore workflows</a>
       </div>
       <div class="works reveal"><span>Works with</span><a href="#install" data-agent="claude"><span class="mark"><svg class="agent-logo" viewBox="0 0 24 24" role="img" aria-label="Claude Code" style="--brand:#D97757"><path pathLength="100" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg></span>Claude Code</a><a href="#install" data-agent="codex"><span class="mark"><svg class="agent-logo" viewBox="0 0 24 24" role="img" aria-label="Codex" style="--brand:#ECF2E8"><path pathLength="100" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg></span>Codex</a><a href="#install" data-agent="gemini"><span class="mark"><svg class="agent-logo" viewBox="0 0 24 24" role="img" aria-label="Gemini CLI" style="--brand:#8E9BF5"><path pathLength="100" d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/></svg></span>Gemini CLI</a><a href="#install" data-agent="cursor"><span class="mark"><svg class="agent-logo" viewBox="0 0 24 24" role="img" aria-label="Cursor" style="--brand:#ECF2E8"><path pathLength="100" d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"/></svg></span>Cursor</a></div>
     </div>
-    <div class="hud" aria-hidden="true">
+    <div class="hud" aria-hidden="true"><span>illustration</span>
       <span><i style="background:#5CBF3A"></i>running <b id="hud-run">0</b></span>
       <span><i style="background:#FF7A4D"></i>idle <b id="hud-idle">0</b></span>
       <span><i style="background:#22302A"></i>shut down <b id="hud-off">0</b></span>
     </div>
   </header>
 
+  <section id="workflows" class="workflow-section">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>One platform. Four workflows.</h2>
+        <p class="lead">Start with what you want to accomplish. The same CLI, provider contracts and lifecycle controls support each workload.</p>
+      </div>
+      <figure class="platform-map" tabindex="0" aria-label="Architecture diagram; scroll if needed">
+        <img src="/media/platform.svg" width="1040" height="608" alt="GPU for Agents connects coding agents, apps and terminals to four workload types and GPU providers." fetchpriority="high" />
+      </figure>
+      <div class="workflow-grid">
+        <article class="workflow-card">
+          <span class="workflow-kind">Independent inference</span>
+          <h3>Claude Code Standalone</h3>
+          <p>Run the Claude Code client against a compatible open-weights model hosted on rented compute. A shared local gateway maintains separate project routes.</p>
+          <a href="/docs/#standalone">Explore standalone Claude Code <span aria-hidden="true">→</span></a>
+        </article>
+        <article class="workflow-card">
+          <span class="workflow-kind">Model APIs</span>
+          <h3>Serve a model</h3>
+          <p>Expose chat, vision, image, speech, transcription or embedding models to your application. Use vLLM, llama.cpp, Hugging Face pipelines or custom servers as appropriate.</p>
+          <a href="/docs/#serving">Explore model serving <span aria-hidden="true">→</span></a>
+        </article>
+        <article class="workflow-card">
+          <span class="workflow-kind">Remote execution</span>
+          <h3>Run GPU jobs</h3>
+          <p>Upload your code, run training or batch processing on a GPU, stream logs and retrieve generated artifacts.</p>
+          <a href="/docs/#jobs">Explore GPU jobs <span aria-hidden="true">→</span></a>
+        </article>
+        <article class="workflow-card">
+          <span class="workflow-kind">Recurring workloads</span>
+          <h3>Scale a GPU queue</h3>
+          <p>Submit jobs from an application. A coordinator manages a pool within machine and hourly-spend caps, retries after worker loss and verifies outputs.</p>
+          <a href="/docs/#queue">Explore queue mode <span aria-hidden="true">→</span></a>
+        </article>
+      </div>
+    </div>
+  </section>
+  <section id="performance" class="performance-section">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Find the GPU that fits the workload.</h2>
+        <p class="lead">Go beyond model weight size. Consider context, concurrency, estimated decode speed and price, then verify performance on the actual endpoint.</p>
+      </div>
+      <figure class="platform-map" tabindex="0" aria-label="Architecture diagram; scroll if needed">
+        <img src="/media/sizing.svg" width="1040" height="312" alt="Describe requirements, recommend a GPU, approve and provision, then measure actual endpoint performance." loading="lazy" />
+      </figure>
+      <div class="performance-grid">
+        <div><h3>Recommend</h3><p>Estimate memory and single-stream throughput, including hybrid attention and compatible FP8/MTP options. Review offers and runtime changes.</p><code>gpu recommend</code></div>
+        <div><h3>Follow the boot</h3><p>Start provisioning without blocking, then check its stage and estimated time to readiness.</p><code>gpu eta</code></div>
+        <div><h3>Measure</h3><p>Benchmark a running model endpoint on demand. Compare measured results with the sizing estimate.</p><code>gpu benchmark</code></div>
+        <div><h3>Observe</h3><p>Inspect serving load, health and costs. Manage project instances and provider information from the dashboard.</p><code>gpu status · gpu dashboard</code></div>
+      </div>
+      <p class="workflow-note">The recommendation is an estimate, not a performance guarantee. Benchmarking uses a running paid instance. <a href="/docs/#sizing">Sizing and observability guide</a>.</p>
+    </div>
+  </section>
+
   <section class="vsl" id="video">
     <div class="wrap">
       <div class="section-head">
-        <span class="eyebrow reveal">The story, in under two minutes</span>
+        <h2 class="reveal">The original GPU lifecycle demo</h2><p class="lead reveal">See how an agent provisions a model and how the watchdog retires idle compute.</p>
       </div>
       <div class="player reveal" id="player">
         <video id="vsl" preload="metadata" playsinline poster="/media/poster.jpg">
@@ -289,15 +386,14 @@
   <section id="pillars">
     <div class="wrap">
       <div class="section-head">
-        <span class="eyebrow reveal">Two promises</span>
-        <h2 class="reveal">The agent gets the GPU.<br />You pay only for the work.</h2>
+        <h2 class="reveal">Provision compute. Retire idle machines.</h2>
       </div>
       <div class="pillars">
         <article class="pillar reveal" id="p1">
           <span class="num">01 · PROVISION</span>
-          <h3>Your agent rents what it needs.</h3>
-          <p>Ask for a benchmark. The agent checks prices against your budget, rents the machine, serves the model with vLLM and gets an endpoint back, then runs the experiment with any OpenAI SDK. Nobody has to open a dashboard or file a ticket.</p>
-          <div class="demo" aria-label="Example of an agent provisioning a GPU">
+          <h3>Provision within your budget.</h3>
+          <p>Ask for an evaluation. The agent checks offers against your budget, shows the price for approval, provisions the machine and returns a model endpoint for the experiment.</p>
+          <div class="demo" aria-label="Illustrative example of an agent provisioning a GPU"><span class="workflow-kind">Illustrative offer</span>
             <div class="msg">Compare Qwen 7B and Llama 8B on these 50 prompts.</div>
             <div class="call"><b>gpu_offers</b>RTX 4090 · 24 GB · $0.38/h <span class="ok">✓ under $0.60/h cap</span></div>
             <div class="call"><b>gpu_setup</b><span id="p1-status">renting the machine…</span><div class="bar"><i id="p1-bar"></i></div></div>
@@ -306,9 +402,9 @@
         </article>
         <article class="pillar reveal" id="p2">
           <span class="num">02 · WATCH</span>
-          <h3>You pay only while it works.</h3>
-          <p>A watchdog runs on the rented machine itself. After 15 minutes without a request it shuts the machine down and billing ends, even if the agent forgot about it, the chat closed or your laptop is asleep.</p>
-          <div class="demo" aria-label="Idle timeline: requests, then idle, then stopped">
+          <h3>Automatically retire idle compute.</h3>
+          <p>An on-machine watchdog retires eligible idle machines after the configured timeout (15 minutes by default). Active jobs and keepalive leases count as activity; hard limits still apply. Provider billing and disk-retention rules vary.</p>
+          <div class="demo" aria-label="Illustrative idle timeline: requests, then idle, then stopped"><span class="workflow-kind">Illustrative lifecycle</span>
             <div style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px"><span>requests</span><span>idle <b id="p2-idle" style="color:var(--ink)">00:00</b> / 15:00</span></div>
             <div class="rail">
               <div class="base"></div>
@@ -328,7 +424,7 @@
     <div class="wrap">
       <div class="section-head">
         <span class="eyebrow reveal">How it works</span>
-        <h2 class="reveal">One request, start to finish.</h2>
+        <h2 class="reveal">How model serving works.</h2>
         <p class="lead reveal">The agent uses MCP tools, or the CLI with <code>--json</code>. The skill tells it to show you the price and ask before renting.</p>
       </div>
       <div class="steps">
@@ -345,14 +441,14 @@
       <div>
         <div class="section-head">
           <span class="eyebrow reveal">Guardrails</span>
-          <h2 class="reveal">Limits the agent can't talk its way past.</h2>
-          <p class="lead reveal">They live in <code>gpu.yaml</code> and on the machine, and they work the same with every provider. The agent would have to edit the file to raise them, and the skill tells it to ask you first. <a href="https://github.com/jambuai/gpu4agents/blob/main/docs/engineering/dossier.md" rel="noopener">Each limit, traced to the code that enforces it.</a></p>
+          <h2 class="reveal">Keep compute within an explicit policy.</h2>
+          <p class="lead reveal">Configure limits in <code>gpu.yaml</code>. The watchdog runs on the machine; policy synchronization keeps supported live settings aligned. The skill asks for approval before renting. These controls complement provider-side billing and access controls. <a href="https://github.com/jambuai/gpu4agents/blob/main/docs/engineering/dossier.md" rel="noopener">Each limit, traced to the code that enforces it.</a></p>
         </div>
         <div class="rows">
-          <div class="row reveal-row"><span class="big">15 min</span><div><h4>Idle timeout</h4><p>The watchdog on the machine shuts it down once requests stop. <code>lifecycle.idle_timeout</code></p></div></div>
-          <div class="row reveal-row"><span class="big">$/h</span><div><h4>Hourly and session budget</h4><p>Offers above the cap are never rented, and a session that reaches its total stops. <code>budget.max_hourly_cost_usd</code></p></div></div>
-          <div class="row reveal-row"><span class="big">6 h</span><div><h4>Maximum lifetime</h4><p>A session shuts down at this age, busy or not. <code>lifecycle.max_lifetime</code></p></div></div>
-          <div class="row reveal-row"><span class="big">10 min</span><div><h4>Stalled hosts replaced</h4><p>If the image download stops moving, gpu rents another host instead of waiting 30 minutes. <code>health.pull_stall_timeout</code></p></div></div>
+          <div class="row reveal-row"><span class="big">15 min</span><div><h4>Idle timeout</h4><p>The watchdog retires eligible instances after the configured idle timeout, unless an active workload holds them open. <code>lifecycle.idle_timeout</code></p></div></div>
+          <div class="row reveal-row"><span class="big">$/h</span><div><h4>Hourly and session budget</h4><p>The hourly offer cap guides provisioning; the watchdog enforces configured session lifecycle limits. <code>budget.max_hourly_cost_usd</code></p></div></div>
+          <div class="row reveal-row"><span class="big">6 h</span><div><h4>Maximum lifetime</h4><p>Hard lifetime limits apply even during active workloads and keepalive leases. <code>lifecycle.max_lifetime</code></p></div></div>
+          <div class="row reveal-row"><span class="big">10 min</span><div><h4>Stalled hosts replaced</h4><p>If the image download stops moving, gpu can replace the stalled host under the configured setup policy. <code>health.pull_stall_timeout</code></p></div></div>
           <div class="row reveal-row"><span class="big">sweep</span><div><h4>Account sweep</h4><p><code>gpu ls</code> shows everything billing, and <code>gpu sweep --install-timer</code> cleans up machines no project owns.</p></div></div>
         </div>
       </div>
@@ -360,7 +456,7 @@
         <div class="bar-top"><i></i><i></i><i></i><span>gpu.yaml</span></div>
 <pre><span class="k2">gpu_runtime:</span>
   provider: {name: <span class="v">vast</span>}  <span class="c"># or your adapter</span>
-  model_profile: <span class="v">qwythos-9b</span>
+  model: {id: <span class="v">Qwen/Qwen2.5-7B-Instruct</span>}
   lifecycle:
     idle_timeout: <span class="v">15m</span>   <span class="c"># watchdog shuts it down</span>
     max_lifetime: <span class="v">6h</span>
@@ -387,7 +483,7 @@
             <li><b>Paste this into <span class="agent-name">Claude Code</span>.</b>
               <div class="prompt"><span id="prompt-text"></span><br /><button class="copy-btn" id="copy-prompt" type="button">Copy prompt</button></div>
             </li>
-            <li><b>When it asks, connect the account that pays for the GPUs.</b> Type <code>gpu login</code> in your terminal app. It shows the providers you can use and walks you through it in about two minutes. Vast.ai works out of the box, and for <a href="#providers">a provider you already use</a>, your agent adds it.</li>
+            <li><b>When it asks, connect the account that pays for the GPUs.</b> Type <code>gpu login</code> in your terminal app. It shows the providers you can use and walks you through it in about two minutes. Vast.ai, RunPod and Lambda are built in; <a href="#providers">other providers</a> use reviewed adapters.</li>
             <li><b>Restart <span class="agent-name">Claude Code</span> and ask for an experiment.</b> It shows the price and asks before renting anything.</li>
           </ol>
         </div>
@@ -422,7 +518,7 @@
       <div class="section-head">
         <span class="eyebrow reveal">Any GPU provider</span>
         <h2 class="reveal">Use the provider you already pay for.</h2>
-        <p class="lead reveal">Vast.ai, RunPod and Lambda are built in: pick one in <code>gpu login</code>. For Paperspace, CoreWeave, your company's cluster or anything else with an API, your agent writes an adapter: one Python file that implements our provider contract. The watchdog, budgets, CLI and MCP tools work the same with every provider.</p>
+        <p class="lead reveal">Vast.ai, RunPod and Lambda are built in: pick one in <code>gpu login</code>. For Paperspace, CoreWeave, your company's cluster or anything else with an API, your agent writes an adapter: one Python file that implements our provider contract. The CLI and MCP tools share a provider contract. Validate the adapter and provider-specific lifecycle and billing behavior before use.</p>
       </div>
       <div class="prov">
         <div class="steps3 reveal">
@@ -459,8 +555,8 @@
 
   <section class="final">
     <div class="wrap">
-      <h2 class="reveal">Your agent rents the GPU it needs, on its own.</h2>
-      <p class="sub-final leaf reveal">You pay only while it works.</p>
+      <h2 class="reveal">Build with the GPU your workload needs.</h2>
+      <p class="sub-final leaf reveal">One interface for inference, execution and lifecycle control.</p>
       <div class="cta reveal">
         <a class="btn primary" href="#install">Install in your agent</a>
         <a class="btn" href="/docs/">Read the docs</a>
@@ -610,7 +706,7 @@
       ["", `$ curl -fsSL ${ORIGIN}/install.sh | sh -s -- --agent ${a}`],
       ["ok", "==> Installing uv"],
       ["ok", "==> Installing gpu4agents (Python 3.12 via uv)"],
-      ["ok", "==> Installed 0.7.0 at ~/.local/bin/gpu"],
+      ["ok", "==> Installed gpu4agents at ~/.local/bin/gpu"],
       ["", `+ skill (${AGENTS[a].name}): ${AGENTS[a].skill}`],
       ["", `+ MCP server (${AGENTS[a].name}): ${AGENTS[a].mcp}`],
       ["", "$ gpu login --check"],
@@ -744,7 +840,7 @@
         const st = document.getElementById("p2-stop"); st.style.borderColor = "var(--leaf)"; st.firstElementChild.style.background = "var(--leaf)";
         animate(st, { scale: [0.6, 1.15, 1] }, { duration: 0.5 });
         const pill = document.getElementById("p2-pill"); pill.className = "pill off"; pill.textContent = "STOPPED";
-        const r = document.getElementById("p2-rate"); r.className = "rate mono leaf"; r.textContent = "$0.00/h";
+        const r = document.getElementById("p2-rate"); r.className = "rate mono leaf"; r.textContent = "$0.00/h compute";
         animate([pill, r], { opacity: [0, 1], y: [10, 0] }, { duration: 0.4 });
       }, 3900);
     }, { margin: "0px 0px -20% 0px" });

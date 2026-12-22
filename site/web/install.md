@@ -1,6 +1,6 @@
 # Install GPU for Agents (instructions for the agent)
 
-You are a coding agent (Claude Code, Codex, Gemini CLI, Cursor, or another) and the user asked you to set up GPU for Agents. It gives you a `gpu` command, a skill and MCP tools to rent a cloud GPU, serve a model on it and run experiments. A watchdog on the machine shuts it down when idle, so the user pays only while it works. Vast.ai is the built-in GPU provider, and any other provider can be added with an adapter.
+You are a coding agent (Claude Code, Codex, Gemini CLI, Cursor, or another) and the user asked you to set up GPU for Agents. It gives you a `gpu` command, a skill and MCP tools to manage cloud GPU infrastructure for model serving, standalone model-backed sessions, remote jobs and queues. The on-instance watchdog enforces configured idle and lifecycle rules. Vast.ai, RunPod and Lambda are built in; additional providers require a reviewed adapter.
 
 Follow these steps in order. Run the commands yourself, and tell the user briefly what each step did.
 
@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/jambuai/gpu4agents/main/install.sh 
 
 The script needs only `curl` (Linux or macOS; on Windows, run it inside WSL). It installs [uv](https://docs.astral.sh/uv/) if missing, uses it to install the `gpu4agents` package with a Python it downloads by itself, and then installs the skill and registers the `gpu` MCP server for your runtime. It does not ask for or read any key.
 
-Check: `~/.local/bin/gpu --version` prints 0.15.2 or later.
+Check: `~/.local/bin/gpu --version` prints the version installed from PyPI (0.33.0 or later for the current feature set).
 
 For the rest of this session, call the command by its full path, `~/.local/bin/gpu`. Your shell may define `gpu` as an alias: Oh My Zsh's git plugin, on by default, makes `gpu` mean `git push upstream`, and an alias wins over the command, so plain `gpu setup` could run git instead. The installer removes that alias for new shells and says so; tell the user if it did. The same command is also installed as `gpu4agents`.
 
@@ -31,7 +31,7 @@ Run `~/.local/bin/gpu login --check`.
 - Exit code 0: an account is connected. Go to step 3.
 - Exit code 5: no account is connected yet. Tell the user, in plain words and without technical terms, something close to this:
 
-  > One last step, about two minutes: connect the account that pays for the GPUs. Open your terminal app (not this chat) and type `gpu login`. It shows the providers you can use and walks you through it: Vast.ai works right away, and if you already use another one (RunPod, Lambda, your company's servers), pick "Another provider" and I'll add it. Your key stays on your computer; I never see it.
+  > One last step, about two minutes: connect the account that pays for the GPUs. Open your terminal app (not this chat) and type `gpu login`. It shows the providers you can use and walks you through it: Vast.ai, RunPod and Lambda are built in. If you use another provider, pick "Another provider" and I'll help you review an adapter. Your key stays on your computer; I never see it.
 
   If the installer said it kept a `gpu` alias, tell them to type `gpu4agents login` instead.
 

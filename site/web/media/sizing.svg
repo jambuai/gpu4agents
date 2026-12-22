@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="312" viewBox="0 0 1040 312" role="img" aria-labelledby="title desc">
+<title id="title">GPU sizing and verification</title>
+<desc id="desc">Estimate hardware from workload requirements, recommend a GPU, approve and provision within policy, then measure real throughput and observe the running endpoint.</desc>
+<rect width="1040" height="312" rx="24" fill="#0A0F0B"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="44" y="38" fill="#ECF2E8" font-size="26" font-weight="700" text-anchor="start">From requirements to measured performance</text>
+<text x="44" y="65" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="start">A recommendation is an estimate. Benchmarking measures the endpoint.</text>
+<rect x="32" y="88" width="235" height="190" rx="14" fill="#111912" stroke="#354A3A" stroke-width="1.6"/>
+<text x="149.5" y="121" fill="#ECF2E8" font-size="22" font-weight="700" text-anchor="middle">1. Describe</text>
+<text x="149.5" y="157" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Model + context</text>
+<text x="149.5" y="187" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Concurrency</text>
+<text x="149.5" y="217" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Throughput target</text>
+<text x="149.5" y="247" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Budget</text>
+<rect x="279" y="88" width="235" height="190" rx="14" fill="#18351D" stroke="#5CBF3A" stroke-width="1.6"/>
+<text x="396.5" y="121" fill="#B4E06C" font-size="22" font-weight="700" text-anchor="middle">2. Recommend</text>
+<text x="396.5" y="157" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">VRAM + KV cache</text>
+<text x="396.5" y="187" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Estimated decode</text>
+<text x="396.5" y="217" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Compatible offers</text>
+<text x="396.5" y="247" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Optional tuning</text>
+<rect x="526" y="88" width="235" height="190" rx="14" fill="#111912" stroke="#354A3A" stroke-width="1.6"/>
+<text x="643.5" y="121" fill="#ECF2E8" font-size="22" font-weight="700" text-anchor="middle">3. Provision</text>
+<text x="643.5" y="157" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Approve price</text>
+<text x="643.5" y="187" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Deploy runtime</text>
+<text x="643.5" y="217" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Watch boot progress</text>
+<text x="643.5" y="247" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Apply budget policy</text>
+<rect x="773" y="88" width="235" height="190" rx="14" fill="#111912" stroke="#354A3A" stroke-width="1.6"/>
+<text x="890.5" y="121" fill="#ECF2E8" font-size="22" font-weight="700" text-anchor="middle">4. Measure</text>
+<text x="890.5" y="157" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Real endpoint rate</text>
+<text x="890.5" y="187" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Request load</text>
+<text x="890.5" y="217" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Cost and health</text>
+<text x="890.5" y="247" fill="#B6C5B6" font-size="17" font-weight="400" text-anchor="middle">Review results</text>
+<path d="M267 181H279" fill="none" stroke="#5CBF3A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M514 181H526" fill="none" stroke="#5CBF3A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M761 181H773" fill="none" stroke="#5CBF3A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</g></svg>

@@ -1,7 +1,8 @@
 # GPU for Agents: site and VSL
 
 - `web/`: the static site (Cloudflare Pages project `gpu4agents`, served at gpu4agents.jambu.ai). No build step.
-  `web/docs/index.html` is the documentation at `/docs/`: architecture, process and data flow, the watchdog, and the contracts, with inline SVG diagrams and two charts built from a real session's event log.
+  `web/index.html` is the workload-led product page. `web/docs/index.html` is the documentation at `/docs/`: workflow entry points, architecture, process and data flow, the watchdog and the contracts. The original engineering diagrams and event-log charts are retained.
+  `web/media/platform.svg` and `web/media/sizing.svg` are the shared product diagrams used by both the site and repository README. Keep their descriptions and claims aligned with the current source and release history.
 - `video/`: the 116-second VSL as a HyperFrames composition (`video/index.html`).
 - `DESIGN.md`: palette and type shared by both.
 
@@ -32,6 +33,8 @@ The fox, the waveform, the transcript, the setup log and the event log on screen
 0.9.0 validation run.
 
 ## Site
+
+Review the static site and documentation before deploying. The repository README and the site use the same SVG files; update them in one place. The video illustrates the original provisioning and idle-lifecycle flow, not every new capability.
 
 ```bash
 cp video/renders/gpu4agents-vsl.mp4 web/media/   # after a render (web-optimized, see below)
