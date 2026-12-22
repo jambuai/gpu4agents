@@ -419,8 +419,35 @@ def spawn_claude_command(
     # The prompt goes after `--` so a dash-leading task is never read as a flag.
     argv += ["--", prompt]
 
+    # Hold the project's GPU for the whole mission. An orchestrated run goes
+    # quiet at the model endpoint for minutes at a time (the agents are
+    # thinking, dispatching executors, waiting on each other) while real work
+    # is in flight; without a lease the idle watchdog reads that quiet as
+    # "nobody is using this" and destroys the machine underneath the mission.
+    # The lease is a heartbeated workload, so hard caps (max_lifetime, budget)
+    # still win over it. Best-effort: if there is no project or no machine up,
+    # the mission runs without a lease rather than failing to start.
+    import contextlib
+
+    lease_cm: contextlib.AbstractContextManager = contextlib.nullcontext()
+    if is_orchestrator:
+        try:
+            lease_cm = get_context(ctx).engine().lease(
+                label=f"orchestrator:{mission_id or 'mission'}"
+            )
+            err_console.print(
+                "keepalive: holding the GPU for this mission; it is released when the "
+                "mission ends, and the machine's hard caps still apply."
+            )
+        except Exception as exc:  # noqa: BLE001 - a lease must never block the mission
+            err_console.print(
+                f"! keepalive lease unavailable ({exc}); the mission runs without one."
+            )
+            lease_cm = contextlib.nullcontext()
+
     try:
-        result = subprocess.run(argv, env=env, cwd=str(cwd) if cwd else None, timeout=timeout)
+        with lease_cm:
+            result = subprocess.run(argv, env=env, cwd=str(cwd) if cwd else None, timeout=timeout)
     except subprocess.TimeoutExpired:
         err_console.print(f"error: executor exceeded --timeout {timeout}s and was killed")
         raise typer.Exit(124)

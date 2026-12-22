@@ -2,6 +2,11 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **`gpu keepalive` holds a running machine open while an orchestrated mission goes quiet, so the idle watchdog stops destroying the GPU out from under background work.** A mission reaches the model endpoint in bursts: between them the agents think, dispatch executors and wait on each other, and nothing hits the endpoint. When that gap ran past the 15-minute idle timeout, the watchdog read it as "nobody is using this" and shut the machine down mid-mission. A keepalive lease is a heartbeated workload, so it reuses the same machinery a `gpu run` uses to hold a machine: while the lease is alive the watchdog counts the machine as busy and does not idle-shut-down. `gpu spawn-claude --role orchestrator` now takes a lease for the whole mission automatically and releases it when the mission ends (best-effort: if there is no project or no machine up, the mission still runs). `gpu keepalive --for 30m` is the manual form. The lease is deliberately *not* a lock: the hard caps still win over it, so `max_lifetime` and the session budget end the machine on time even under an active lease, and a cap-hit still surfaces to the mission as a failed endpoint, not a silent hang. `gpu status` already shows "N active workload(s) hold the instance open"; `gpu eta` now says "held by N active workload(s); idle shutdown is deferred until they finish" where the shutdown countdown would otherwise be, and its JSON gains `held_workloads`.
+
 ## [0.30.1] - 2026-12-22
 
 ### Fixed

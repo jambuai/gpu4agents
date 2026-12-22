@@ -12,8 +12,9 @@ import re
 import secrets
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Callable, Iterator, Optional, Sequence
 
 from .. import watchdog as watchdog_pkg
 from ..providers.base import GPUProvider
@@ -69,7 +70,7 @@ from .models import (
     is_jambu_label,
 )
 from .hosts import BadHosts
-from .state import RuntimeState, StateStore, WatchdogInfo, to_iso, utc_now
+from .state import RuntimeState, StateStore, WatchdogInfo, WorkloadRecord, to_iso, utc_now
 
 Echo = Callable[[str], None]
 
@@ -1742,6 +1743,19 @@ class Engine:
                 or "the boot failed"
             )
 
+        # When useful work holds a ready machine (a keepalive lease, a running
+        # job, a `gpu run`), say so where the idle countdown would otherwise
+        # go: the next thing that happens is the work finishing, not a shutdown.
+        held_workloads = 0
+        if ready:
+            snap = self.snapshot(state)
+            held_workloads = len(snap.pending(self.policy_config(state.hourly_cost_usd)))
+            if held_workloads:
+                next_hint = (
+                    f"held by {held_workloads} active workload(s); "
+                    "idle shutdown is deferred until they finish"
+                )
+
         return {
             "instance_id": state.instance_id,
             "state": state.state if state.instance_id else "none",
@@ -1757,6 +1771,7 @@ class Engine:
             "estimated_total_s": None if estimate is None else round(estimate, 1),
             "eta_s": None if eta_s is None else round(eta_s, 1),
             "progress": progress,
+            "held_workloads": held_workloads,
         }
 
     def _start_fetch(self, state: RuntimeState) -> None:
@@ -2197,6 +2212,79 @@ class Engine:
                 f"workload exited with code {returncode}", returncode=returncode
             )
         return 0
+
+    # ------------------------------------------------------------------
+    # keepalive / lease: hold the machine for work that makes no requests
+    # ------------------------------------------------------------------
+
+    @contextmanager
+    def lease(self, label: str = "lease") -> Iterator[Optional[WorkloadRecord]]:
+        """Hold the live machine open for the duration of the ``with`` block.
+
+        A lease is just a workload with a running heartbeat, so it reuses the
+        whole idle machinery: while it is alive the watchdog sees useful work
+        and does not idle-shut-down, and the hard caps (max_lifetime, budget)
+        still win over it. Yields the record, or ``None`` when no machine is up
+        — the caller's work goes on either way, so a best-effort holder (an
+        orchestrated mission) never crashes just because nothing is there to
+        hold.
+        """
+        try:
+            state, _ = self._observe()
+        except Exception:  # noqa: BLE001 - a lease must never break the held work
+            yield None
+            return
+        if not state.has_instance() or state.state == InstanceState.STOPPED.value:
+            yield None
+            return
+        beacon = self.beacon(state)
+        manager = ExecutionManager(
+            self.store,
+            self.events,
+            beacon=beacon,
+            heartbeat_interval=self.config.heartbeat_interval_s,
+        )
+        record = manager.register(["lease"], label=label or "lease")
+        returncode: Optional[int] = 0
+        try:
+            with Heartbeat(
+                record.id, self.config.heartbeat_interval_s, self.store, beacon
+            ):
+                yield record
+        except BaseException:
+            returncode = 1  # the held work failed; the lease ends either way
+            raise
+        finally:
+            manager.finish(record, returncode)
+
+    def keepalive(
+        self,
+        duration_s: float,
+        label: str = "keepalive",
+        sleeper: Callable[[float], None] = time.sleep,
+    ) -> dict[str, Any]:
+        """Hold a ready machine open for ``duration_s`` seconds, then release.
+
+        The explicit form of :meth:`lease` for `gpu keepalive`: a renewable
+        hold a user or an orchestrator can take while background work runs with
+        no endpoint traffic. Raises if there is no machine to hold; the hard
+        caps still apply, so this cannot keep a machine past max_lifetime.
+        """
+        if duration_s <= 0:
+            raise ConfigError("--for must be a positive duration")
+        state, _ = self._observe()
+        if not state.has_instance() or state.state == InstanceState.STOPPED.value:
+            raise ConfigError("no machine is up to hold; run `gpu setup` first")
+        with self.lease(label=label or "keepalive"):
+            sleeper(duration_s)
+        return {"held_seconds": duration_s, "label": label or "keepalive",
+                "workload_id": self._last_workload_id()}
+
+    def _last_workload_id(self) -> Optional[str]:
+        workloads = self.store.load().workloads
+        if not workloads:
+            return None
+        return max(workloads.values(), key=lambda r: r.started_at).id
 
     # ------------------------------------------------------------------
     # jobs: any program, run on the machine itself (core/job.py)
