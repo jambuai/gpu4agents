@@ -2,6 +2,11 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **`gpu spawn-claude` delegates a task to a headless Anthropic Claude from inside a `gpu claude` session.** A `gpu claude` session execs `claude` with `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` and a placeholder token in its environment, so a `claude -p` launched from within it inherits them and hits the local model — changing the child's directory does not clear them. `gpu spawn-claude` strips that wiring when it detects a `gpu claude` session (and leaves your own Anthropic env alone otherwise), scrubs gpu and provider secrets (provider keys, signed-proxy keys, HF token, the GPU endpoint's key), and stops a checked-out repo steering the child — it loads only user settings (`--setting-sources user`, since a repo's `settings.local.json` env outranks a `--settings` flag), pins `ANTHROPIC_BASE_URL` with `--settings`, and refuses a repo's `.mcp.json` (`--strict-mcp-config`). It runs against the machine's own Anthropic login (OAuth or `ANTHROPIC_API_KEY`); `--base-url` points it at a different endpoint. `--permission-mode` is always explicit and defaults to `default` (which denies edits in headless mode — the command says so); the prompt is passed after `--`; it exits with the child's code and prints, every run, that it spends your Anthropic account's quota or credit.
+
 ## [0.27.1] - 2026-12-22
 
 ### Fixed
