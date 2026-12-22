@@ -2,7 +2,7 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.30.0] - 2026-12-22
 
 ### Added
 - **`gpu recommend` now sizes by decode speed, not only by whether the weights fit.** A card can fit a model and still decode too slowly to use. `gpu recommend` estimates single-stream tok/s for each offer from the card's memory bandwidth and the model's *active* parameters, prints it next to the chosen card, and takes `--min-throughput <tok/s>` to skip a card that fits but is too slow (picking the cheapest one that clears the floor, and explaining the fastest available when none does). Decode is memory-bound, so a mixture-of-experts model moves only its active weights per token: `gpu recommend` reads the MoE routing from the model config and estimates the active count (`--active-params-billions` takes your exact count instead, e.g. `3` for a 30B-A3B). The MoE estimate is deliberately conservative and can understate speed by up to ~3x on a model with many experts. The tok/s figure is a per-stream, memory-bound ceiling — a starting point to confirm with a real benchmark, not a guarantee.
