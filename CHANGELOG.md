@@ -2,7 +2,7 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.26.4] - 2026-12-22
 
 ### Fixed
 - **Editing the cost cap, idle timeout, max lifetime or auto-stop/destroy flags in gpu.yaml now reaches a machine that is already running.** The watchdog enforces these on its own, and none is part of the instance fingerprint, so `gpu setup` reuses the machine without recreating it. Until now nothing told the watchdog about the edit: `gpu setup` returned `ready` in a few seconds, `gpu status` showed the new value locally, and the watchdog kept the old one — a user who raised the cap on purpose was cut off early, and a user who lowered it to be safe kept billing past the figure they chose, with nothing warning them. `Beacon.identify()` sent only the instance id and hourly price; it now also carries a `policy` object, which the watchdog's already-existing `/identify` merge applies. `ensure_ready` — the common path for reuse, restart from stopped, and bring-up for a run, a job or a queue pool — diffs the policy computed from the current gpu.yaml against what the watchdog holds and pushes only the differences before the runtime wait, so the new policy is in force even if that wait later fails. Each change is recorded as a `policy_synced` event with its old and new value, on both the client and the machine. The push rides the same token-authenticated route every other control call uses, so only a holder of the watchdog token can loosen a guard.
