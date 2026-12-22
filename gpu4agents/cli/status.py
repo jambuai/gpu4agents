@@ -123,6 +123,12 @@ def _render(payload: dict) -> None:
         console.print(
             Text(f"  {len(workloads)} active workload(s) hold the instance open", style="cyan")
         )
+    serving = payload.get("serving")
+    if serving:
+        parts = [f"{serving['requests_running']} running", f"{serving['requests_waiting']} waiting"]
+        if serving.get("kv_cache_pct") is not None:
+            parts.append(f"KV cache {serving['kv_cache_pct']:g}%")
+        console.print(Text("  serving: " + ", ".join(parts), style="dim"))
 
 
 def _render_endpoints(payload: dict) -> None:
@@ -288,6 +294,36 @@ def _render_eta(payload: dict) -> None:
         console.print(f"{phase} ({pct}%, {left}){tail}")
     if nxt:
         console.print(f"[dim]next: {nxt}[/dim]")
+
+
+def benchmark_command(
+    ctx: typer.Context,
+    requests: int = typer.Option(3, "--requests", min=1, help="Decode requests to time."),
+    max_tokens: int = typer.Option(128, "--max-tokens", min=1, help="Output tokens per request."),
+) -> None:
+    """Measure the live endpoint's real decode tok/s and compare it to the estimate.
+
+    `gpu recommend` prints a memory-bound estimate; this measures it on the card
+    you rented. Each request spends a little of the running machine's paid time.
+    """
+    context = get_context(ctx)
+    try:
+        payload = context.engine().benchmark(requests=requests, max_tokens=max_tokens)
+    except JambuError as exc:
+        handle(exc)
+        return
+    if context.json:
+        print_json(payload)
+        return
+    console.print(
+        f"measured {payload['tok_s']} tok/s over {payload['requests']} request(s) on "
+        f"{payload['model']} ({payload['total_output_tokens']} tokens in "
+        f"{payload['total_seconds']}s, mean of per-request rates)"
+    )
+    est = payload.get("estimate_tok_s")
+    if est:
+        ratio = payload["tok_s"] / est if est else 0
+        console.print(f"  estimate was ~{est} tok/s ({ratio:.0%} of estimate measured)")
 
 
 def eta_command(ctx: typer.Context) -> None:

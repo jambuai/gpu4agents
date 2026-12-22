@@ -950,6 +950,49 @@ def _resolve_profile(body: dict[str, Any], config_dir: Path) -> tuple[dict[str, 
     return merged, profile_name, catalog_path
 
 
+def merge_runtime_overrides(path: Path, overrides: dict[str, Any]) -> dict:
+    """Merge ``overrides`` into the ``runtime:`` section of gpu.yaml in place.
+
+    Used by ``gpu recommend --write`` to apply a sizing recommendation (context
+    length, max_num_seqs, FP8/MTP) in one step. Every other key in the document
+    is preserved as data — including the sections other Jambu Lab tools own in a
+    shared ``gpu_runtime:`` document — and the original file is copied to
+    ``<name>.bak`` first. Comments and formatting are normalized (a pyyaml
+    round-trip), so the caller should tell the user a backup was kept. ``vllm_args``
+    is deep-merged, not replaced. Returns the merged runtime mapping.
+    """
+    text = path.read_text()
+    try:
+        raw = yaml.safe_load(text) or {}
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path}: invalid YAML: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: expected a YAML mapping at the top level")
+
+    body = raw[GPU_RUNTIME_KEY] if GPU_RUNTIME_KEY in raw else raw
+    if not isinstance(body, dict):
+        raise ConfigError(f"{path}: '{GPU_RUNTIME_KEY}:' must be a mapping")
+    runtime = body.get("runtime")
+    if runtime is None:
+        runtime = {}
+        body["runtime"] = runtime
+    if not isinstance(runtime, dict):
+        raise ConfigError(f"{path}: 'runtime:' must be a mapping, got {type(runtime).__name__}")
+
+    for key, value in overrides.items():
+        if key == "vllm_args" and isinstance(value, dict):
+            existing = runtime.get("vllm_args")
+            merged = dict(existing) if isinstance(existing, dict) else {}
+            merged.update(value)
+            runtime["vllm_args"] = merged
+        else:
+            runtime[key] = value
+
+    path.with_name(path.name + ".bak").write_text(text)
+    path.write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
+    return runtime
+
+
 def load_config(path: Optional[Path] = None, start: Optional[Path] = None) -> RuntimeConfig:
     """Load and validate gpu.yaml (or legacy config.yml), raising ConfigError
     with a readable message.
