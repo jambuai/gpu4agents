@@ -13,6 +13,7 @@ works too.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -427,14 +428,12 @@ def spawn_claude_command(
     # The lease is a heartbeated workload, so hard caps (max_lifetime, budget)
     # still win over it. Best-effort: if there is no project or no machine up,
     # the mission runs without a lease rather than failing to start.
-    import contextlib
-
     lease_cm: contextlib.AbstractContextManager = contextlib.nullcontext()
+    mission_engine = None
     if is_orchestrator:
         try:
-            lease_cm = get_context(ctx).engine().lease(
-                label=f"orchestrator:{mission_id or 'mission'}"
-            )
+            mission_engine = get_context(ctx).engine()
+            lease_cm = mission_engine.lease(label=f"orchestrator:{mission_id or 'mission'}")
             err_console.print(
                 "keepalive: holding the GPU for this mission; it is released when the "
                 "mission ends, and the machine's hard caps still apply."
@@ -444,6 +443,7 @@ def spawn_claude_command(
                 f"! keepalive lease unavailable ({exc}); the mission runs without one."
             )
             lease_cm = contextlib.nullcontext()
+            mission_engine = None
 
     try:
         with lease_cm:
@@ -454,4 +454,22 @@ def spawn_claude_command(
     finally:
         if counter is not None:
             counter.release()
+
+    # If the mission failed and the machine is gone underneath it, name the
+    # likely cause. A lease never outruns the hard caps, so max_lifetime or the
+    # budget can destroy the GPU mid-mission; the child only ever saw a dead
+    # endpoint, so without this it looks like an unexplained failure.
+    if result.returncode and mission_engine is not None:
+        try:
+            info = mission_engine.status()
+            if info.get("state") in (None, "none", "stopped", "destroyed"):
+                reason = (info.get("decision") or {}).get("reason")
+                err_console.print(
+                    f"! the machine is {info.get('state') or 'gone'} and the mission failed: a "
+                    "hard cap likely ended it (max_lifetime or the session budget)"
+                    + (f"; watchdog reason: {reason}." if reason else ".")
+                )
+        except Exception:  # noqa: BLE001 - diagnosis must never mask the real exit code
+            pass
+
     raise typer.Exit(result.returncode)

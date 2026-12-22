@@ -2275,16 +2275,12 @@ class Engine:
         state, _ = self._observe()
         if not state.has_instance() or state.state == InstanceState.STOPPED.value:
             raise ConfigError("no machine is up to hold; run `gpu setup` first")
-        with self.lease(label=label or "keepalive"):
+        workload_id: Optional[str] = None
+        with self.lease(label=label or "keepalive") as record:
+            workload_id = record.id if record is not None else None
             sleeper(duration_s)
         return {"held_seconds": duration_s, "label": label or "keepalive",
-                "workload_id": self._last_workload_id()}
-
-    def _last_workload_id(self) -> Optional[str]:
-        workloads = self.store.load().workloads
-        if not workloads:
-            return None
-        return max(workloads.values(), key=lambda r: r.started_at).id
+                "workload_id": workload_id}
 
     # ------------------------------------------------------------------
     # jobs: any program, run on the machine itself (core/job.py)

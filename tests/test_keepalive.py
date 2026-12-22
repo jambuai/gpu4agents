@@ -228,6 +228,48 @@ def test_a_lease_failure_does_not_block_the_orchestrator_mission(monkeypatch):
     assert ran == [True]  # the mission ran despite the lease failing to acquire
 
 
+def test_a_cap_hit_destruction_is_named_when_the_mission_fails(monkeypatch):
+    import types
+
+    from typer.testing import CliRunner
+
+    import gpu4agents.cli.claude as cc
+    from gpu4agents.cli.main import app
+
+    class FakeEngine:
+        def lease(self, label=""):
+            return contextmanager_noop()
+
+        def status(self):
+            # The watchdog destroyed the machine on a hard cap mid-mission.
+            return {"state": "destroyed", "decision": {"reason": "max_lifetime"}}
+
+    class FakeCtx:
+        json = False
+
+        def engine(self):
+            return FakeEngine()
+
+    import contextlib
+
+    def contextmanager_noop():
+        return contextlib.nullcontext()
+
+    err: list = []
+    monkeypatch.setattr(cc, "get_context", lambda ctx: FakeCtx())
+    monkeypatch.setattr(cc.shutil, "which", lambda name: "/bin/claude")
+    monkeypatch.setattr(cc.err_console, "print", lambda *a, **k: err.append(" ".join(str(x) for x in a)))
+    # The child failed because its endpoint died when the GPU was destroyed.
+    monkeypatch.setattr(
+        cc.subprocess, "run", lambda argv, **k: types.SimpleNamespace(returncode=1)
+    )
+
+    result = CliRunner().invoke(app, ["spawn-claude", "--role", "orchestrator", "do the thing"])
+    assert result.exit_code == 1
+    joined = "\n".join(err)
+    assert "hard cap" in joined and "max_lifetime" in joined
+
+
 def test_eta_reports_a_ready_machine_held_by_a_lease(engine, monkeypatch):
     # A live lease should turn eta's shutdown countdown into "held by N".
     import gpu4agents.core.engine as eng_mod
