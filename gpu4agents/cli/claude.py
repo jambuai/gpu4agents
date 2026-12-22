@@ -13,12 +13,14 @@ works too.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 import time
-from typing import List
+from pathlib import Path
+from typing import List, Optional
 
 import typer
 
@@ -28,6 +30,91 @@ from ..core.provider_keys import scrub_provider_keys
 from ..gateway import process as gw_process
 from ..gateway import service as svc
 from ._common import err_console, get_context
+
+
+ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com"
+_LOCAL_AUTH_TOKEN = "gpu4agents-local"
+
+# Every env var `claude_env` sets to point Claude Code at this project's LOCAL
+# model, plus the placeholder auth token `claude_command` adds. `gpu spawn-claude`
+# removes these only when it detects a `gpu claude` session (so it never molests
+# a user's own Anthropic env). A test asserts claude_env's keys stay a subset of
+# this, so a new alias can't silently leak onto the local endpoint.
+LOCAL_MODEL_ENV_KEYS = (
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "CLAUDE_CODE_SUBAGENT_MODEL",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+    "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+    "DISABLE_NON_ESSENTIAL_MODEL_CALLS",
+    "ANTHROPIC_AUTH_TOKEN",
+)
+
+# A delegated Anthropic child must go to Anthropic, not to Bedrock/Vertex: these
+# redirect it to another backend, so they are always removed.
+PROVIDER_REDIRECT_ENV_KEYS = (
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+)
+
+# Secrets gpu/jambu put in the environment for its own work. A delegated Anthropic
+# child needs none of them, and several are real credentials (the signed-proxy
+# keys, the HF token, the GPU endpoint's own key under `gpu run`). These are
+# always removed, on top of the provider API keys scrub_provider_keys handles.
+CHILD_SECRET_ENV_KEYS = (
+    "HF_TOKEN",
+    "HUGGING_FACE_HUB_TOKEN",
+    "GPU_DASHBOARD_TOKEN",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+)
+# Everything the gpu/jambu stack passes under this prefix (JAMBU_API_KEY,
+# JAMBU_RUNPOD_KEY, JAMBU_LAMBDA_KEY, JAMBU_LAMBDA_NONCE, ...) is internal to it.
+CHILD_SECRET_ENV_PREFIXES = ("JAMBU_",)
+
+
+def _is_gpu_claude_session(env: dict[str, str]) -> bool:
+    """True if this environment was set up by `gpu claude` for the local model:
+    the placeholder token, or a base URL on the gpu gateway's host:port."""
+    if env.get("ANTHROPIC_AUTH_TOKEN") == _LOCAL_AUTH_TOKEN:
+        return True
+    base = env.get("ANTHROPIC_BASE_URL") or ""
+    try:
+        host, port = gw_process.listen_host_port()
+    except Exception:
+        return False
+    return f":{port}/" in base and (host in base or "127.0.0.1" in base or "localhost" in base)
+
+
+def anthropic_child_env(parent_env: dict[str, str] | None = None) -> dict[str, str]:
+    """A copy of the environment safe to hand a delegated *Anthropic* ``claude``.
+
+    It removes gpu/jambu secrets and provider keys unconditionally, and strips
+    this project's local-model wiring only when it detects a ``gpu claude``
+    session, so a user's own Anthropic env (a corporate gateway, their own token)
+    is left alone. The machine's real ``ANTHROPIC_API_KEY`` is kept.
+
+    This governs only what is passed in the environment; it does not sandbox the
+    child, which can still read credentials from disk or a settings file. The
+    caller pins ``ANTHROPIC_BASE_URL`` via ``--settings`` for that.
+    """
+    env = dict(os.environ if parent_env is None else parent_env)
+    env = scrub_provider_keys(env)
+    if env.get("ANTHROPIC_AUTH_TOKEN") == _LOCAL_AUTH_TOKEN:
+        env.pop("ANTHROPIC_AUTH_TOKEN", None)
+    if _is_gpu_claude_session(dict(os.environ if parent_env is None else parent_env)):
+        for key in LOCAL_MODEL_ENV_KEYS:
+            env.pop(key, None)
+    for key in PROVIDER_REDIRECT_ENV_KEYS:
+        env.pop(key, None)
+    for key in list(env):
+        if key in CHILD_SECRET_ENV_KEYS or key.startswith(CHILD_SECRET_ENV_PREFIXES):
+            env.pop(key, None)
+    return env
 
 
 def claude_env(config: RuntimeConfig) -> dict[str, str]:
@@ -157,3 +244,100 @@ def claude_command(
         env.setdefault("ANTHROPIC_AUTH_TOKEN", "gpu4agents-local")
     argv = [claude_bin, *(args or [])]
     os.execve(claude_bin, argv, env)  # replace this process with Claude Code
+
+
+def _has_anthropic_credential(env: dict[str, str]) -> bool:
+    """A best-effort check that the machine has some Anthropic credential for the
+    child: an API key or OAuth token in the env, or a stored OAuth login. It can
+    miss a credential (a keychain login, an ``apiKeyHelper``), so it only softens
+    a warning - it never blocks the run."""
+    if env.get("ANTHROPIC_API_KEY") or env.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        return True
+    config_dir = env.get("CLAUDE_CONFIG_DIR")
+    roots = [Path(config_dir)] if config_dir else [Path.home() / ".claude", Path.home()]
+    return any((root / ".credentials.json").exists() for root in roots)
+
+
+def spawn_claude_command(
+    ctx: typer.Context,
+    prompt: str = typer.Argument(
+        ..., help="The task to hand to a headless Anthropic Claude."
+    ),
+    cwd: Optional[Path] = typer.Option(
+        None, "--cwd", exists=True, file_okay=False, dir_okay=True,
+        help="Directory the child runs in.",
+    ),
+    max_turns: int = typer.Option(
+        30, "--max-turns", min=1, help="Hard cap on the child's agent turns."
+    ),
+    permission_mode: str = typer.Option(
+        "default",
+        "--permission-mode",
+        help="Claude Code permission mode for the child, passed explicitly. "
+        "'default' denies edits in headless mode; 'acceptEdits' lets it edit; "
+        "'bypassPermissions' removes the guardrails.",
+    ),
+    base_url: str = typer.Option(
+        ANTHROPIC_DEFAULT_BASE_URL, "--base-url",
+        help="Anthropic endpoint to pin the child to (defaults to api.anthropic.com).",
+    ),
+    add_dir: Optional[List[Path]] = typer.Option(
+        None, "--add-dir", exists=True,
+        help="Extra directory the child may access (repeatable).",
+    ),
+) -> None:
+    """Delegate a task to a headless Anthropic Claude (`claude -p`).
+
+    Uses the machine's OWN Anthropic login (OAuth, or ANTHROPIC_API_KEY) - NOT
+    this project's local model. It strips the local-model env a `gpu claude`
+    session sets AND pins ANTHROPIC_BASE_URL via --settings, so even a project
+    .claude/settings.json cannot steer the child onto the local gateway. gpu and
+    provider secrets are removed from the child's environment.
+
+    Each run spends your Anthropic account's quota or credit - the model is
+    Anthropic's, not the local one.
+    """
+    claude_bin = shutil.which("claude")
+    if not claude_bin:
+        err_console.print("error: `claude` (Claude Code) is not on PATH")
+        raise typer.Exit(127)
+
+    env = anthropic_child_env()
+
+    # Always visible: this is not free and not the local model.
+    err_console.print(f"spawn-claude: running on your Anthropic account ({base_url}); this spends its quota or credit.")
+    if not _has_anthropic_credential(env):
+        err_console.print(
+            "! no Anthropic credential found in the environment: run `claude` once "
+            "to log in, or set ANTHROPIC_API_KEY. (This never uses the local model.)"
+        )
+    if permission_mode == "default":
+        err_console.print(
+            "! --permission-mode default denies edits and most commands in headless "
+            "mode; pass --permission-mode acceptEdits for the child to change files."
+        )
+
+    # Pin the endpoint and keep a checked-out repo from steering the child:
+    #  - --setting-sources user drops the project's .claude/settings.json and
+    #    settings.local.json, whose `env` block outranks --settings (only user
+    #    settings remain, which --settings in turn overrides);
+    #  - --settings pins ANTHROPIC_BASE_URL over any user-level env block;
+    #  - --strict-mcp-config stops a repo's .mcp.json loading MCP servers into
+    #    the delegated child.
+    settings = json.dumps({"env": {"ANTHROPIC_BASE_URL": base_url}})
+    argv = [
+        claude_bin,
+        "-p",
+        "--permission-mode", permission_mode,
+        "--max-turns", str(max_turns),
+        "--setting-sources", "user",
+        "--settings", settings,
+        "--strict-mcp-config",
+    ]
+    for directory in add_dir or []:
+        argv += ["--add-dir", str(directory)]
+    # The prompt goes after `--` so a dash-leading task is never read as a flag.
+    argv += ["--", prompt]
+
+    result = subprocess.run(argv, env=env, cwd=str(cwd) if cwd else None)
+    raise typer.Exit(result.returncode)

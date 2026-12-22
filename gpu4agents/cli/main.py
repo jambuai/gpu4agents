@@ -105,6 +105,7 @@ app.command(
     "claude",
     context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "help_option_names": []},
 )(claude_cli.claude_command)
+app.command("spawn-claude")(claude_cli.spawn_claude_command)
 app.command("mcp")(agent_cli.mcp_command)
 app.add_typer(agent_cli.agent_app, name="agent")
 app.add_typer(gateway.gateway_app, name="gateway")

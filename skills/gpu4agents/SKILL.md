@@ -103,6 +103,10 @@ This writes this skill and registers the `gpu` MCP server for that agent. The to
    - single requests: `curl "$base_url/chat/completions" -H "Authorization: Bearer $api_key"` with `"model": model`. Every request counts as activity.
 5. Report results and cost (`gpu_status` has `session_cost_usd`), then rule 4.
 
+## Delegate a task to Anthropic's Claude (gpu spawn-claude)
+
+A `gpu claude` session runs Claude Code against the LOCAL model: its environment points at the gateway. A `claude -p` you start from inside it inherits that and talks to the local model, not Anthropic. To hand a task to a headless *Anthropic* Claude instead, run `gpu spawn-claude "<task>"`: it strips the local wiring, scrubs gpu and provider secrets, pins the endpoint to `https://api.anthropic.com` (override with `--base-url`), and runs `claude -p` on the machine's own Anthropic login. Each run spends the user's Anthropic account (not the GPU budget), so ask first, as with any spend. `--permission-mode` defaults to `default`, which cannot edit files in headless mode; pass `--permission-mode acceptEdits` for a task that changes code. Example: `gpu spawn-claude "fix the failing test in tests/" --cwd . --permission-mode acceptEdits --max-turns 20`.
+
 ## Sizing the GPU
 
 - Size for the peak, with about 1.5 to 2 times headroom, not for the weights. A chat model needs about 2 GB of VRAM per billion parameters in bf16 plus the KV cache: a 7 to 9B model wants 24 GB, a 0.5 to 3B model 16 to 24 GB. Image models peak far above their weights (the VAE decode at full resolution): SDXL needs 16 GB, and 24 GB at 1344x768 or larger; FLUX needs 24 GB or more. A 12 GB card for SDXL runs out of memory.
