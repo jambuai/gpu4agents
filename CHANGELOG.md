@@ -2,6 +2,11 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **`gpu spawn-claude --role orchestrator` runs a mission that dispatches its own executors, bounded in code.** An orchestrator that runs a mission by dispatching `gpu spawn-claude` executors needs to know how to plan, decompose, dispatch, verify and escalate — and it must not spawn an endless, expensive tree. The doctrine ships in the package (`gpu4agents/agent/roles/orchestrator.md`) and is injected with `--append-system-prompt`, so the instructions do not depend on the operator pasting them. `--role orchestrator` grants the session the one tool it needs to dispatch, and the tree is capped in code: at most two spawn levels (an executor cannot spawn, a session cannot nest an orchestrator), at most 3 executors at once and 10 per mission (tracked in a per-mission file under `$GPU_HOME`), and a $20 mission budget split into per-executor `--max-budget-usd` shares. Executors inherit the orchestrator's endpoint, `--timeout` kills an overrunning child, and the doctrine forbids escalating permissions or routing around a refusal. `gpu agent role <name>` prints a role's prompt (or lists the roles) for a programmatic orchestrator; `--role` reads `roles/<name>.md`, so more roles are a file away.
+
 ## [0.28.0] - 2026-12-22
 
 ### Added
