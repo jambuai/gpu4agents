@@ -2,6 +2,13 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **`gpu eta` now flags a boot that overruns its estimate instead of sitting at "99%, 0s left" forever.** A real RTX 3090 boot stuck 19 minutes on a slow image pull (estimate ~10 min) kept reporting "almost ready". The payload gains `overdue: true` once elapsed passes the estimate, and past ~2x the `next` action says a slow host is likely and points at `gpu destroy` then `gpu setup` to try another offer; the human line reads "over estimate" rather than a false "~0s left".
+- **`gpu eta`'s `next` no longer points at a command that fails for the phase.** During `provisioning`/`booting` there is no container and no watchdog yet, so `gpu logs --source onstart`/`provider` errored; those phases now point at `gpu eta`/`gpu wait --ready`, and `gpu logs` is suggested only from `downloading_weights` on, where the watchdog answers.
+- **`gpu setup --no-wait` stops telling you to run `gpu claude` before the machine is up.** While the machine is still booting (no endpoint yet) it now points at `gpu wait --ready` (or `gpu eta`) first.
+
 ## [0.27.0] - 2026-12-22
 
 ### Added

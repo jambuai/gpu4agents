@@ -993,6 +993,47 @@ def test_eta_json_shows_the_phase_and_countdown(tmp_path, monkeypatch):
     assert payload["phase"] == "downloading_weights" and payload["eta_s"] == 240.0
 
 
+def test_eta_render_shows_over_estimate_not_a_fake_countdown(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    _patch_eta(
+        monkeypatch,
+        {"phase": "booting", "ready": False, "failed": False, "reason": None,
+         "eta_s": 0.0, "elapsed_s": 1300.0, "estimated_total_s": 600.0, "progress": 0.99,
+         "overdue": True, "next": "this boot passed ~2x its estimate; `gpu destroy` then "
+         "`gpu setup` tries another offer.", "instance_id": "i-1", "state": "starting",
+         "phases": [], "phase_index": 1},
+    )
+    result = runner.invoke(app, ["eta"])
+    assert result.exit_code == 0, result.stdout
+    assert "over estimate" in result.stdout
+    assert "0s left" not in result.stdout  # no misleading "~0s left" on an overdue boot
+
+
+def test_setup_no_wait_hint_points_to_wait_not_claude(capsys):
+    from gpu4agents.cli import setup as setup_cli
+    from gpu4agents.core.state import RuntimeState
+
+    state = RuntimeState(instance_id="i1")  # endpoint is None: still booting
+
+    class _Eng:
+        def connection(self, _s):
+            return {"base_url": "", "model": "", "routes": []}
+
+        def rented_vs_quoted(self, _s):
+            return {}
+
+    class _Ctx:
+        json = False
+
+        def config(self):  # the ready branch must not run while still booting
+            raise AssertionError("must not reach the ready hint for a --no-wait machine")
+
+    setup_cli._print_connection(_Ctx(), _Eng(), state)
+    out = capsys.readouterr().out
+    assert "gpu wait --ready" in out
+
+
 def test_wait_exits_zero_when_ready(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0

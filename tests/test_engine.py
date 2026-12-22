@@ -1681,6 +1681,52 @@ def _set_endpoint(engine, url="http://gpu.test:8000"):
         engine.store.save(s)
 
 
+def test_eta_flags_an_overdue_boot_and_suggests_another_offer(engine, monkeypatch):
+    # A boot that passes its estimate must not sit at "99%, 0s left" forever
+    # with no actionable next step: flag it overdue, and past ~2x suggest
+    # destroying and trying another offer (a slow host is the usual cause).
+    import time as _time
+
+    engine.setup(wait=False)
+    with engine.store.process_lock():
+        s = engine.store.load()
+        s.boot_started_at = _time.time() - 1300  # past 2x the 600s default estimate
+        engine.store.save(s)
+    monkeypatch.setattr(engine, "beacon", lambda _s: _SilentWatchdog())
+
+    out = engine.eta()
+    assert out["phase"] in ("provisioning", "booting", "downloading_weights", "loading_model")
+    assert out["ready"] is False
+    assert out["overdue"] is True
+    assert out["eta_s"] == 0.0 and out["progress"] == 0.99
+    assert "destroy" in out["next"].lower() and "offer" in out["next"].lower()
+
+
+def test_eta_is_not_overdue_before_the_estimate(engine, monkeypatch):
+    import time as _time
+
+    engine.setup(wait=False)
+    with engine.store.process_lock():
+        s = engine.store.load()
+        s.boot_started_at = _time.time() - 60  # well under the 600s estimate
+        engine.store.save(s)
+    monkeypatch.setattr(engine, "beacon", lambda _s: _SilentWatchdog())
+
+    out = engine.eta()
+    assert out["overdue"] is False and out["eta_s"] > 0.0
+
+
+def test_eta_next_for_early_phases_does_not_point_at_logs_that_fail_yet(engine, monkeypatch):
+    # Before the watchdog answers there is no container and no onstart log to
+    # read, so the `next` must not send the user to `gpu logs` (it errors).
+    engine.setup(wait=False)
+    monkeypatch.setattr(engine, "beacon", lambda _s: _SilentWatchdog())
+    out = engine.eta()
+    assert out["phase"] in ("provisioning", "booting")
+    assert "gpu logs" not in out["next"], out["next"]
+    assert "gpu eta" in out["next"] or "gpu wait" in out["next"]
+
+
 def test_eta_reports_none_without_an_instance(engine):
     out = engine.eta()
     assert out["phase"] == "none"
