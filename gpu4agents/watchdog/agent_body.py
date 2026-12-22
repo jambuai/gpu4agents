@@ -129,7 +129,8 @@ def log_event(event, **fields):
             handle.write(line + "\n")
     except OSError:
         pass
-    print("[jambu-watchdog] " + line, flush=True)
+    if os.environ.get("JAMBU_WATCHDOG_NO_STDOUT") != "1":
+        print("[jambu-watchdog] " + line, flush=True)
     return record
 
 

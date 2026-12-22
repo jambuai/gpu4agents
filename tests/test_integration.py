@@ -281,6 +281,7 @@ def test_a_runtime_that_never_becomes_healthy_is_cleaned_up(booted):
     engine, provider, server, marker = booted
     server.healthy = False  # the model server never answers
     engine.config.health.startup_timeout = "8s"
+    engine.config.compute.host_attempts = 1  # this test checks cleanup, not retry; one attempt is enough
 
     from gpu4agents.core.errors import RuntimeStartupError
 
@@ -483,7 +484,8 @@ def test_redeploy_clears_a_stale_boot_in_progress_so_eta_reports_ready(served):
 def test_a_model_server_that_fails_to_start_is_reported_and_cleaned_up(served):
     engine, provider, marker, server_dir = served
     (server_dir / "gpujob.yaml").write_text("run: python3 server.py\nsetup: echo 'no such package' >&2; exit 1\n")
-    engine.config.health.startup_timeout = "20s"
+    engine.config.health.startup_timeout = "8s"
+    engine.config.compute.host_attempts = 1  # this test checks cleanup, not retry; one attempt is enough
 
     from gpu4agents.core.errors import RuntimeStartupError
 

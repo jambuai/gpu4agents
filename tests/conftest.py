@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
+
+# The watchdog prints every event to stdout for the machine's console log. In
+# tests it runs in-process and the events are already asserted from EVENTS_PATH,
+# so the console copy is pure noise - and a background watchdog thread can print
+# it after pytest's capture has closed, leaking to the terminal. Silence it.
+os.environ["JAMBU_WATCHDOG_NO_STDOUT"] = "1"
 
 import pytest
 import yaml
