@@ -75,6 +75,47 @@ def _print_policy_sync(result: dict) -> None:
     console.print(Text(f"synced {len(result.get('changed') or {})} field(s) to {instance}", style="green"))
 
 
+def keepalive_command(
+    ctx: typer.Context,
+    duration: str = typer.Option(
+        "10m", "--for", help="How long to hold the machine, e.g. 30m or 2h."
+    ),
+    label: str = typer.Option(
+        "keepalive", "--label", help="Label recorded with the lease (shown in `gpu status`)."
+    ),
+) -> None:
+    """Hold the running machine open while background work makes no requests.
+
+    Unlike `gpu lock`, a keepalive lease is subordinate to the hard caps: it
+    stops the idle watchdog from shutting the machine down under work that is
+    quiet at the endpoint (an orchestrated mission thinking, dispatching or
+    waiting), but it never outruns max_lifetime or the session budget. It
+    blocks for the duration, renewing a heartbeat, then releases.
+    """
+    context = get_context(ctx)
+    try:
+        seconds = parse_duration(duration)
+        if not seconds or seconds <= 0:
+            raise ConfigError("--for must be a positive duration, e.g. 30m")
+        engine = context.engine()
+        result = engine.keepalive(seconds, label=label)
+    except ValueError as exc:
+        handle(ConfigError(str(exc)))
+        return
+    except JambuError as exc:
+        handle(exc)
+        return
+    if context.json:
+        print_json(result)
+        return
+    from ..core.durations import format_duration
+
+    console.print(
+        Text(f"+ held the machine for {format_duration(result['held_seconds'])} "
+             f"(label '{result['label']}'); released", style="yellow")
+    )
+
+
 def lock_command(
     ctx: typer.Context,
     duration: str = typer.Option(
