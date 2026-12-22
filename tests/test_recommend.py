@@ -4,8 +4,9 @@ from gpu4agents.cli.recommend import build_recommendation
 
 
 KEYS = {"model", "engine", "quant", "context", "agents", "weights_gb", "kv_cache_gb",
-        "vram_needed_gb", "fits", "offer", "reason", "suggestions", "nearest_offer"}
-OFFER_KEYS = {"id", "gpu", "vram_gb", "hourly_cost_usd", "region"}
+        "vram_needed_gb", "fits", "offer", "reason", "suggestions", "nearest_offer",
+        "active_params_b", "min_throughput", "est_tok_s", "est_tok_s_basis"}
+OFFER_KEYS = {"id", "gpu", "vram_gb", "hourly_cost_usd", "region", "est_tok_s"}
 
 
 def fake_offer(vram, price, id=None, gpu="GPU", region="us"):
@@ -111,6 +112,146 @@ def test_gguf_total_from_hf_api_is_a_fallback():
     out = build_recommendation(insp, model="org/m-GGUF", context=8192, agents=1,
                                quant="Q4_K_M", offers=[fake_offer(80, 1.0)], budget=None)
     assert out["weights_gb"] == 4.8
+
+
+def moe_inspection(total_params, n_experts, n_active, bpp=2.0):
+    from gpu4agents.core.model_inspect import ModelInspection
+    return ModelInspection(
+        repo_id="org/moe", revision="main", total_params=total_params, bytes_per_param=bpp,
+        hf_config={"num_hidden_layers": 48, "num_key_value_heads": 8,
+                   "num_attention_heads": 32, "hidden_size": 4096,
+                   "num_experts": n_experts, "num_experts_per_tok": n_active},
+    )
+
+
+def test_offers_carry_an_estimated_tok_s_for_known_cards():
+    # 7B dense fp16 on an RTX 4090 (~1008 GB/s): ~58 tok/s single stream.
+    insp = real_dims_inspection(7_000_000_000, bpp=2.0)
+    out = build_recommendation(insp, model="org/m", context=8192, agents=1, quant=None,
+                               offers=[fake_offer(80, 1.0, gpu="NVIDIA RTX 4090")], budget=None)
+    assert out["active_params_b"] == 7.0
+    assert out["offer"]["est_tok_s"] == 58
+    assert out["est_tok_s"] == 58
+
+
+def test_unknown_card_has_no_tok_s_estimate():
+    insp = real_dims_inspection(7_000_000_000, bpp=2.0)
+    out = build_recommendation(insp, model="org/m", context=8192, agents=1, quant=None,
+                               offers=[fake_offer(80, 1.0, gpu="Mystery Card")], budget=None)
+    assert out["offer"]["est_tok_s"] is None
+
+
+def test_moe_is_estimated_faster_than_its_total_would_suggest():
+    # 30B total, 128 experts, 8 active: throughput tracks ~active, not 30B.
+    insp = moe_inspection(30_000_000_000, n_experts=128, n_active=8)
+    out = build_recommendation(insp, model="org/moe", context=8192, agents=1, quant=None,
+                               offers=[fake_offer(80, 1.0, gpu="NVIDIA RTX 4090")], budget=None)
+    dense30 = build_recommendation(
+        real_dims_inspection(30_000_000_000, bpp=2.0), model="org/m", context=8192,
+        agents=1, quant=None, offers=[fake_offer(80, 1.0, gpu="NVIDIA RTX 4090")], budget=None)
+    assert out["active_params_b"] < 30.0
+    assert out["offer"]["est_tok_s"] > dense30["offer"]["est_tok_s"] * 2
+
+
+def test_min_throughput_skips_a_card_that_fits_but_is_too_slow():
+    # A 24B fp16 fits in 80 GB on both, but on a 4090 (~17 tok/s) it fails a
+    # 40 tok/s floor; the pricier H100 (~56 tok/s) clears it.
+    insp = real_dims_inspection(24_000_000_000, bpp=2.0)
+    slow = fake_offer(80, 0.5, id="slow", gpu="NVIDIA RTX 4090")
+    fast = fake_offer(80, 2.0, id="fast", gpu="NVIDIA H100 80GB HBM3")
+    out = build_recommendation(insp, model="org/m", context=8192, agents=1, quant=None,
+                               offers=[slow, fast], budget=None, min_throughput=40)
+    assert out["fits"] is True
+    assert out["offer"]["id"] == "fast"  # cheaper 4090 is too slow, skipped
+    assert out["min_throughput"] == 40
+
+
+def test_min_throughput_no_fit_explains_the_fastest_available():
+    insp = real_dims_inspection(24_000_000_000, bpp=2.0)
+    out = build_recommendation(insp, model="org/m", context=8192, agents=1, quant=None,
+                               offers=[fake_offer(80, 0.5, id="o4090", gpu="NVIDIA RTX 4090")],
+                               budget=None, min_throughput=200)
+    assert out["fits"] is False
+    assert "tok/s" in out["reason"]
+    # The fastest fitting card is named with its estimate, so the user can set a
+    # floor that works instead of guessing.
+    assert out["nearest_offer"]["id"] == "o4090"
+    assert out["nearest_offer"]["est_tok_s"] is not None
+    assert any("min-throughput" in s for s in out["suggestions"])
+    # Speed-blocked: do not suggest the VRAM fixes that cannot speed up decode.
+    assert not any("reduzir contexto" in s for s in out["suggestions"])
+
+
+def test_floor_and_budget_point_at_the_cheapest_fast_card_with_its_price():
+    # A fast card exists but above budget; the reason must name it and its real
+    # price, not fall through to a bogus "cheapest fit" below the current cap.
+    insp = real_dims_inspection(24_000_000_000, bpp=2.0)
+    slow_cheap = fake_offer(80, 0.5, id="slow", gpu="NVIDIA RTX 4090")  # ~17 tok/s
+    fast_dear = fake_offer(80, 3.0, id="fast", gpu="NVIDIA H100 80GB HBM3")  # ~56 tok/s
+    out = build_recommendation(insp, model="org/m", context=8192, agents=1, quant=None,
+                               offers=[slow_cheap, fast_dear], budget=1.0, min_throughput=40)
+    assert out["fits"] is False
+    assert out["nearest_offer"]["id"] == "fast"  # the one that clears the floor
+    assert "3" in out["reason"] and "tok/s" in out["reason"]
+
+
+def test_min_throughput_excludes_a_card_with_no_estimate():
+    # An unknown-bandwidth card has no estimate; with a floor set it must not be
+    # chosen as if it passed. The known fast card is picked instead.
+    insp = real_dims_inspection(7_000_000_000, bpp=2.0)
+    unknown_cheap = fake_offer(80, 0.1, id="mystery", gpu="Mystery Card")
+    known_fast = fake_offer(80, 2.0, id="h100", gpu="NVIDIA H100 80GB HBM3")
+    out = build_recommendation(insp, model="org/m", context=8192, agents=1, quant=None,
+                               offers=[unknown_cheap, known_fast], budget=None, min_throughput=60)
+    assert out["offer"]["id"] == "h100"
+
+
+def test_min_throughput_without_any_possible_estimate_is_refused():
+    import pytest
+    from gpu4agents.core.errors import ConfigError
+    # VRAM can be sized (weight_gb is known), but with no parameter count there
+    # is no active-param figure, so a floor cannot be honored: refuse it rather
+    # than silently ignore it.
+    insp = SimpleNamespace(
+        repo_id="org/m", hf_api={}, weight_gb=15.0, total_params=None,
+        bytes_per_param=2.0, n_hidden_layers=32, n_kv_heads=8, head_dim=128,
+        agentic_min_vram_gb=lambda ctx, seqs, weight_gb_override=None: 50,
+    )
+    with pytest.raises(ConfigError, match="throughput"):
+        build_recommendation(insp, model="org/m", context=8192, agents=1, quant=None,
+                             offers=[fake_offer(80, 1.0, gpu="NVIDIA RTX 4090")],
+                             budget=None, min_throughput=60)
+
+
+def test_params_billions_feeds_the_throughput_estimate():
+    # A GGUF repo with no safetensors total: --params-billions must drive the
+    # active-param count (and the MoE fraction), not leave the estimate blank.
+    insp = moe_inspection(None, n_experts=128, n_active=8, bpp=2.0)
+    out = build_recommendation(insp, model="org/moe-GGUF", context=8192, agents=1,
+                               quant="Q4_K_M", offers=[fake_offer(80, 1.0, gpu="NVIDIA RTX 4090")],
+                               budget=None, params_billions=30.0)
+    assert out["active_params_b"] == round(30.0 * insp.active_fraction, 2)
+    assert out["offer"]["est_tok_s"] is not None
+
+
+def test_negative_throughput_flags_are_rejected():
+    import pytest
+    from gpu4agents.core.errors import ConfigError
+    insp = real_dims_inspection(7_000_000_000, bpp=2.0)
+    offers = [fake_offer(80, 1.0, gpu="NVIDIA RTX 4090")]
+    for bad in ({"min_throughput": -1}, {"min_throughput": 0}, {"active_params_billions": -3}):
+        with pytest.raises(ConfigError):
+            build_recommendation(insp, model="org/m", context=8192, agents=1, quant=None,
+                                 offers=offers, budget=None, **bad)
+
+
+def test_active_params_billions_override_wins():
+    insp = real_dims_inspection(30_000_000_000, bpp=2.0)
+    out = build_recommendation(insp, model="org/m", context=8192, agents=1, quant=None,
+                               offers=[fake_offer(80, 1.0, gpu="NVIDIA RTX 4090")],
+                               budget=None, active_params_billions=3.0)
+    assert out["active_params_b"] == 3.0
+    assert out["offer"]["est_tok_s"] == 134  # 1008*0.8/(3*2)
 
 
 def test_invalid_engine_is_rejected():

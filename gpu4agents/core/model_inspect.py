@@ -170,6 +170,11 @@ class ModelInspection:
     n_kv_heads: Optional[int] = None
     head_dim: Optional[int] = None
 
+    # Mixture-of-experts routing, parsed from hf_config (None/0 when dense).
+    # They feed the active-param estimate that drives throughput sizing.
+    n_experts: Optional[int] = None
+    n_experts_active: Optional[int] = None
+
     def __post_init__(self) -> None:
         cfg = self.hf_config or {}
         # Multimodal configs nest the language model under text_config.
@@ -186,6 +191,17 @@ class ModelInspection:
             if not hd and hidden and heads:
                 hd = hidden // heads
             self.head_dim = hd or None
+        # MoE: total expert count and how many fire per token. Key names differ
+        # by family (Mixtral num_local_experts, Qwen num_experts, DeepSeek
+        # n_routed_experts); experts-per-token is num_experts_per_tok everywhere.
+        if self.n_experts is None:
+            self.n_experts = (
+                cfg.get("num_experts")
+                or cfg.get("num_local_experts")
+                or cfg.get("n_routed_experts")
+            )
+        if self.n_experts_active is None:
+            self.n_experts_active = cfg.get("num_experts_per_tok")
 
     # -- derived sizing -------------------------------------------------
 
@@ -194,6 +210,36 @@ class ModelInspection:
         if self.total_params is None or self.bytes_per_param is None:
             return None
         return self.total_params * self.bytes_per_param / 1e9
+
+    @property
+    def is_moe(self) -> bool:
+        return bool(self.n_experts and self.n_experts >= 2 and self.n_experts_active)
+
+    @property
+    def active_fraction(self) -> float:
+        """Share of parameters that move per token: 1.0 for a dense model, less
+        for a MoE.
+
+        For a MoE the exact active count needs per-expert dimensions the config
+        rarely spells out, so this is a deliberately conservative estimate:
+        a fixed always-on share (attention, embeddings, shared layers) plus the
+        routed share k/E of the rest. It sits above the bare k/E ratio, so a
+        throughput estimate built on it errs slow, not fast; on a model with
+        many experts it can understate speed by up to ~3x. Pass an exact active
+        count to the sizing instead when you have one.
+        """
+        if not self.is_moe:
+            return 1.0
+        always_on = 0.10
+        return always_on + (1 - always_on) * (self.n_experts_active / self.n_experts)
+
+    @property
+    def active_params(self) -> Optional[int]:
+        """Parameters that move per token: the inspected total times
+        ``active_fraction`` (all of them for a dense model)."""
+        if self.total_params is None:
+            return None
+        return round(self.total_params * self.active_fraction)
 
     @property
     def suggested_min_vram_gb(self) -> Optional[int]:
@@ -247,6 +293,10 @@ class ModelInspection:
             "n_hidden_layers": self.n_hidden_layers,
             "n_kv_heads": self.n_kv_heads,
             "head_dim": self.head_dim,
+            "is_moe": self.is_moe,
+            "n_experts": self.n_experts,
+            "n_experts_active": self.n_experts_active,
+            "active_params": self.active_params,
             "architectures": self.architectures,
             "model_type": self.model_type,
             "max_position_embeddings": self.max_position_embeddings,
