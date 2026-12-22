@@ -15,6 +15,8 @@ Operator reference. The project front page is the [README](../README.md). Field-
 | `gpu setup` | Provision, install the watchdog, start the runtime, wait for READY. `--offer ID` rents only that offer's card at no more than its quoted price; the result reports `rented` next to `quoted` |
 | `gpu run <cmd>` | Guarantee READY, then run the command with heartbeats |
 | `gpu status` | Reconcile local and provider state, show the guard decision |
+| `gpu eta` | Boot progress without waiting: the phase, whether it is ready or failed, and the seconds left, calibrated by this project's past boots. Pairs with `gpu setup --no-wait` |
+| `gpu wait --ready` | Block until the machine is ready (exit 0), the boot fails (exit 1) or `--timeout` passes (exit 3). Polls `gpu eta`, so it never holds a setup open |
 | `gpu lock --for 2h` | Prevent automatic shutdown until the TTL expires |
 | `gpu unlock` | Resume normal lifecycle rules |
 | `gpu policy sync` | Push gpu.yaml lifecycle/budget edits (cost cap, idle timeout, max lifetime, auto-stop/destroy) to the running machine's watchdog without re-running setup. `gpu setup` and `gpu status` do this and show drift on their own; a tightened value can stop the machine now |

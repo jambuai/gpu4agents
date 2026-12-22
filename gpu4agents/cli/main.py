@@ -86,6 +86,8 @@ app.command(
 app.add_typer(job.job_app, name="job")
 app.add_typer(queue_cli.queue_app, name="queue")
 app.command("status")(status.status_command)
+app.command("eta")(status.eta_command)
+app.command("wait")(status.wait_command)
 app.command("logs")(status.logs_command)
 app.command("events")(status.events_command)
 app.command("lock")(lifecycle.lock_command)

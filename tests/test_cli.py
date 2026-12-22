@@ -955,3 +955,97 @@ def test_policy_sync_exits_nonzero_when_the_machine_keeps_the_old_policy(tmp_pat
     result = runner.invoke(app, ["policy", "sync"])
     assert result.exit_code == 1
     assert "still enforces its old policy" in result.stdout
+
+
+def _patch_eta(monkeypatch, payload):
+    from gpu4agents.core.engine import Engine
+
+    monkeypatch.setattr(Engine, "eta", lambda self: dict(payload))
+
+
+def test_help_lists_eta_and_wait():
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    assert "eta" in result.stdout and "wait" in result.stdout
+
+
+def test_eta_without_an_instance_reports_none(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    result = runner.invoke(app, ["--json", "eta"])
+    assert result.exit_code == 0, result.stdout
+    payload = json.loads(result.stdout)
+    assert payload["phase"] == "none" and payload["instance_id"] is None
+
+
+def test_eta_json_shows_the_phase_and_countdown(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    _patch_eta(
+        monkeypatch,
+        {"phase": "downloading_weights", "ready": False, "failed": False, "reason": None,
+         "eta_s": 240.0, "elapsed_s": 60.0, "estimated_total_s": 300.0, "progress": 0.2,
+         "instance_id": "i-1", "state": "starting", "phases": [], "phase_index": 2},
+    )
+    result = runner.invoke(app, ["--json", "eta"])
+    assert result.exit_code == 0, result.stdout
+    payload = json.loads(result.stdout)
+    assert payload["phase"] == "downloading_weights" and payload["eta_s"] == 240.0
+
+
+def test_wait_exits_zero_when_ready(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    _patch_eta(monkeypatch, {"phase": "ready", "ready": True, "failed": False, "reason": None,
+                             "eta_s": None, "progress": 1.0, "instance_id": "i-1"})
+    result = runner.invoke(app, ["wait", "--ready"])
+    assert result.exit_code == 0, result.stdout
+
+
+def test_wait_exits_one_when_the_boot_failed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    _patch_eta(monkeypatch, {"phase": "failed", "ready": False, "failed": True,
+                             "reason": "the model server process exited on the instance",
+                             "eta_s": None, "progress": 0.0, "instance_id": "i-1"})
+    result = runner.invoke(app, ["wait", "--ready"])
+    assert result.exit_code == 1
+    assert "exited" in result.stdout
+
+
+def test_wait_times_out_with_exit_three(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    _patch_eta(monkeypatch, {"phase": "loading_model", "ready": False, "failed": False,
+                             "reason": None, "eta_s": 120.0, "progress": 0.5, "instance_id": "i-1"})
+    result = runner.invoke(app, ["wait", "--ready", "--timeout", "0"])
+    assert result.exit_code == 3
+
+
+def test_wait_without_an_instance_exits_without_waiting(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    _patch_eta(monkeypatch, {"phase": "none", "ready": False, "failed": False, "reason": None,
+                             "eta_s": None, "progress": 0.0, "instance_id": None})
+    result = runner.invoke(app, ["wait", "--ready", "--timeout", "0"])
+    assert result.exit_code == 3
+    assert "no machine" in result.stdout.lower()
+
+
+def test_wait_without_a_config_is_handled_not_a_boot_failure(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # no gpu.yaml
+    result = runner.invoke(app, ["wait", "--ready"])
+    # A config error is handled like `gpu eta`/`gpu status` (exit 2), not
+    # reported as "the boot failed" (exit 1).
+    assert result.exit_code == 2
+
+
+def test_wait_exits_on_a_stopped_machine_instead_of_hanging(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    _patch_eta(monkeypatch, {"phase": "stopped", "ready": False, "failed": False, "reason": None,
+                             "eta_s": None, "progress": 0.0, "instance_id": "i-1",
+                             "next": "run `gpu setup` to restart it (about a minute)."})
+    result = runner.invoke(app, ["wait", "--ready", "--timeout", "900"])
+    assert result.exit_code == 3
+    assert "stopped" in result.stdout.lower()

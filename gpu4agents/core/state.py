@@ -162,6 +162,16 @@ class RuntimeState:
     # The key the model server demands (vLLM --api-key): runtime.api_key, or
     # one generated per instance so a public endpoint is never open to anyone.
     api_key: Optional[str] = None
+    # The last `gpu setup` failure (reason), kept even after the failed instance
+    # is cleaned up, so `gpu eta` can report "failed" with a cause instead of a
+    # bare "no machine". Cleared when a new setup starts and when one succeeds.
+    last_setup_error: Optional[str] = None
+    # A boot in progress: when it began and whether it is a cold boot or a
+    # restart. Set at provision/restart, cleared when the machine reaches ready.
+    # They let `gpu eta` estimate from same-kind history and time the boot even
+    # when another process is doing the waiting.
+    boot_started_at: Optional[float] = None
+    boot_kind: Optional[str] = None
     instance: Optional[Instance] = None
     workloads: dict[str, WorkloadRecord] = field(default_factory=dict)
     watchdog: WatchdogInfo = field(default_factory=WatchdogInfo)
@@ -253,6 +263,8 @@ class RuntimeState:
         self.api_key = None
         self.state = state
         self.starting = False
+        self.boot_started_at = None
+        self.boot_kind = None
         self.locked = False
         self.locked_until = None
         self.watchdog = WatchdogInfo()
@@ -292,6 +304,9 @@ class RuntimeState:
             "stopped_since": to_iso(self.stopped_since),
             "last_seen": to_iso(self.last_seen),
             "api_key": self.api_key,
+            "last_setup_error": self.last_setup_error,
+            "boot_started_at": to_iso(self.boot_started_at),
+            "boot_kind": self.boot_kind,
             "instance": self.instance.to_dict() if self.instance else None,
             "workloads": {k: v.to_dict() for k, v in self.workloads.items()},
             "watchdog": self.watchdog.to_dict(),
@@ -322,6 +337,9 @@ class RuntimeState:
             stopped_since=from_iso(data.get("stopped_since")),
             last_seen=from_iso(data.get("last_seen")),
             api_key=data.get("api_key"),
+            last_setup_error=data.get("last_setup_error"),
+            boot_started_at=from_iso(data.get("boot_started_at")),
+            boot_kind=data.get("boot_kind"),
             instance=Instance.from_dict(instance_data) if instance_data else None,
             workloads={
                 k: WorkloadRecord.from_dict(v) for k, v in (data.get("workloads") or {}).items()

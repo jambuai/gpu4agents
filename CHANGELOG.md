@@ -2,6 +2,11 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **`gpu eta`, `gpu wait` and the `gpu_eta` MCP tool report boot progress without blocking.** A first `gpu setup` takes 5-15 minutes; until now the only way to follow it was to hold the call open or re-poll `gpu status` and read the tea leaves (whose ready state reads as `IDLE`, not `ready`). `gpu --json eta` gives a stable payload — `phase` (provisioning, booting, downloading_weights, loading_model, ready), `ready`, `failed`, `reason`, `eta_s`, `progress` and a `next` action — so a script or agent polls one shape instead of guessing. Readiness is a real health probe of the model endpoint, not the launcher process being up (that is alive the whole time the weights download), so it works with the watchdog disabled and never reports ready before the server answers. A setup that failed and was cleaned up is reported as `failed` with its reason, not as "no machine". `gpu wait --ready` polls until ready (exit 0), the boot fails (exit 1), or `--timeout` passes (exit 3), and returns at once on a stopped or absent machine instead of hanging. The estimate is the median of this project's past boots for the same model and kind — a cold boot and a one-minute restart are estimated apart — recorded only for a boot `gpu` actually waited through and only when plausible; the first of a kind uses a fixed estimate. A stopped machine's old address is never probed (it may have been reassigned), and a host that dies mid-setup is not called a permanent failure while the setup can still retry. Pairs with `gpu setup --no-wait`; `gpu eta` tolerates that setup holding the store lock.
+
 ## [0.26.4] - 2026-12-22
 
 ### Fixed

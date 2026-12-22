@@ -336,6 +336,17 @@ class Server:
             payload["setup_job"] = job
         return payload
 
+    def tool_eta(self, args: dict[str, Any]) -> Any:
+        project_dir = self._project_dir(args)
+        payload = self._ok(self.cli(["eta"], project_dir))
+        # Like gpu_status: surface a background setup's progress/error, so a
+        # failed setup that was cleaned up is not invisible to the agent.
+        job = self._job(project_dir).report()
+        if isinstance(payload, dict) and job["status"] != "none":
+            job.pop("result", None)
+            payload["setup_job"] = job
+        return payload
+
     def tool_policy_sync(self, args: dict[str, Any]) -> Any:
         project_dir = self._project_dir(args)
         return self._ok(self.cli(["policy", "sync"], project_dir))
@@ -653,6 +664,18 @@ class Server:
                 "the progress of a background gpu_setup.",
                 _schema({}),
                 self.tool_status,
+                read_only,
+            ),
+            Tool(
+                "gpu_eta",
+                "GPU boot ETA",
+                "Non-blocking boot progress for a machine still coming up: the current phase "
+                "(provisioning, booting, downloading_weights, loading_model, ready), whether it is "
+                "ready or has failed (with the reason), and an estimate of the seconds left, "
+                "calibrated by this project's past boots. Poll this instead of holding gpu_setup "
+                "open; it never waits and never rents.",
+                _schema({}),
+                self.tool_eta,
                 read_only,
             ),
             Tool(

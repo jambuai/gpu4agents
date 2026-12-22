@@ -70,6 +70,7 @@ This writes this skill and registers the `gpu` MCP server for that agent. The to
 | endpoint without starting | `gpu_connection` | `gpu --json env` |
 | run a job against it | `gpu_run(command=[...])` | `gpu run python job.py` |
 | state, cost, idle time | `gpu_status` | `gpu --json status` |
+| boot progress without waiting | `gpu_eta` | `gpu eta` / `gpu wait --ready` |
 | boot / server / watchdog logs | `gpu_logs(source)` | `gpu --json logs --source onstart` |
 | keep up through a quiet stretch | `gpu_lock` / `gpu_unlock` | `gpu lock --for 2h` / `gpu unlock` |
 | apply a gpu.yaml policy edit to a live machine | `gpu_policy_sync` | `gpu policy sync` |
