@@ -277,9 +277,19 @@ def spawn_claude_command(
         "'default' denies edits in headless mode; 'acceptEdits' lets it edit; "
         "'bypassPermissions' removes the guardrails.",
     ),
-    base_url: str = typer.Option(
-        ANTHROPIC_DEFAULT_BASE_URL, "--base-url",
-        help="Anthropic endpoint to pin the child to (defaults to api.anthropic.com).",
+    base_url: Optional[str] = typer.Option(
+        None, "--base-url",
+        help="Anthropic endpoint to pin the child to (default: api.anthropic.com, "
+        "or the orchestrator's endpoint for a dispatched executor).",
+    ),
+    role: Optional[str] = typer.Option(
+        None, "--role",
+        help="Give the child a bundled role system prompt (e.g. 'orchestrator'); "
+        "see `gpu agent role`.",
+    ),
+    timeout: Optional[int] = typer.Option(
+        None, "--timeout", min=1,
+        help="Seconds to wait for the child before killing it (default: no limit).",
     ),
     add_dir: Optional[List[Path]] = typer.Option(
         None, "--add-dir", exists=True,
@@ -302,10 +312,59 @@ def spawn_claude_command(
         err_console.print("error: `claude` (Claude Code) is not on PATH")
         raise typer.Exit(127)
 
+    from ..agent import orchestration as orch
+
+    is_orchestrator = role == "orchestrator"
+    # Depth invariant: only the top level starts an orchestrator, and an executor
+    # may not spawn - so a mission is at most two spawn levels deep.
+    try:
+        orch.check_spawn_allowed(is_orchestrator=is_orchestrator)
+    except JambuError as exc:
+        err_console.print(f"error: {exc}")
+        raise typer.Exit(2) from exc
+
+    role_prompt_text = None
+    if role is not None:  # an empty --role is an error, not a silent paid run
+        from ..agent.role_prompts import role_prompt
+        try:
+            role_prompt_text = role_prompt(role)
+        except JambuError as exc:
+            err_console.print(f"error: {exc}")
+            raise typer.Exit(2) from exc
+
     env = anthropic_child_env()
 
+    # Resolve the endpoint: an explicit --base-url wins; a dispatched executor
+    # inherits the orchestrator's endpoint; otherwise real Anthropic.
+    resolved_base_url = base_url or os.environ.get(orch.BASE_URL_ENV) or ANTHROPIC_DEFAULT_BASE_URL
+
+    depth = orch.current_depth()
+    mission_id = os.environ.get(orch.MISSION_ENV)
+    # The orchestrator owns a mission; an executor dispatched inside one draws on it.
+    counter = None
+    if is_orchestrator and not mission_id:
+        mission_id = orch.new_mission_id()
+    elif mission_id and not is_orchestrator and depth >= 1:
+        counter = orch.MissionCounter(mission_id)
+        try:
+            counter.reserve()
+        except JambuError as exc:
+            err_console.print(f"error: {exc}")
+            raise typer.Exit(2) from exc
+
+    # Markers the child inherits (not JAMBU_-prefixed, so not scrubbed).
+    env[orch.DEPTH_ENV] = str(depth + 1)
+    if mission_id:
+        env[orch.MISSION_ENV] = mission_id
+    env[orch.BASE_URL_ENV] = resolved_base_url
+
+    budget = orch.DEFAULT_BUDGET_USD if is_orchestrator else orch.EXECUTOR_BUDGET_USD
+
     # Always visible: this is not free and not the local model.
-    err_console.print(f"spawn-claude: running on your Anthropic account ({base_url}); this spends its quota or credit.")
+    err_console.print(
+        f"spawn-claude: running on your Anthropic account ({resolved_base_url}); "
+        f"this spends its quota or credit (capped at ${budget:g})."
+    )
     if not _has_anthropic_credential(env):
         err_console.print(
             "! no Anthropic credential found in the environment: run `claude` once "
@@ -324,20 +383,48 @@ def spawn_claude_command(
     #  - --settings pins ANTHROPIC_BASE_URL over any user-level env block;
     #  - --strict-mcp-config stops a repo's .mcp.json loading MCP servers into
     #    the delegated child.
-    settings = json.dumps({"env": {"ANTHROPIC_BASE_URL": base_url}})
+    settings = json.dumps({"env": {"ANTHROPIC_BASE_URL": resolved_base_url}})
     argv = [
         claude_bin,
         "-p",
         "--permission-mode", permission_mode,
         "--max-turns", str(max_turns),
+        "--max-budget-usd", f"{budget:g}",
         "--setting-sources", "user",
         "--settings", settings,
         "--strict-mcp-config",
     ]
+    if is_orchestrator:
+        # Let the orchestrator dispatch executors (the executor's own depth cap
+        # and the mission counter bound how many and how deep).
+        argv += ["--allowedTools", "Bash(gpu spawn-claude:*)", "Bash(gpu4agents spawn-claude:*)"]
+        # Its dispatch Bash calls are long; don't let the Bash tool's ~2-minute
+        # default kill a running executor.
+        env.setdefault("BASH_DEFAULT_TIMEOUT_MS", "3600000")
+        env.setdefault("BASH_MAX_TIMEOUT_MS", "7200000")
+        # Resolve the gpu binary so the orchestrator dispatches with a real path,
+        # not a bare `gpu` that a shell may alias, and tell it the live caps.
+        gpu_bin = os.path.realpath(sys.argv[0]) if sys.argv and sys.argv[0] else "gpu4agents"
+        role_prompt_text = (role_prompt_text or "") + (
+            f"\n\n## Your environment\n\n"
+            f"Dispatch executors with this exact command, not a bare `gpu`: `{gpu_bin} spawn-claude`.\n"
+            f"Limits in force: at most {orch.MAX_CONCURRENT} executors at once, "
+            f"{orch.MAX_TOTAL} over the mission, ${orch.DEFAULT_BUDGET_USD:g} total "
+            f"(each executor capped at ${orch.EXECUTOR_BUDGET_USD:g}).\n"
+        )
+    if role_prompt_text is not None:
+        argv += ["--append-system-prompt", role_prompt_text]
     for directory in add_dir or []:
         argv += ["--add-dir", str(directory)]
     # The prompt goes after `--` so a dash-leading task is never read as a flag.
     argv += ["--", prompt]
 
-    result = subprocess.run(argv, env=env, cwd=str(cwd) if cwd else None)
+    try:
+        result = subprocess.run(argv, env=env, cwd=str(cwd) if cwd else None, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        err_console.print(f"error: executor exceeded --timeout {timeout}s and was killed")
+        raise typer.Exit(124)
+    finally:
+        if counter is not None:
+            counter.release()
     raise typer.Exit(result.returncode)

@@ -82,6 +82,39 @@ Notes:
   the child can still read credentials from disk (`~/.gpu/credentials`, a
   project `.env`) if your task leads it there.
 
+### Running a mission that delegates (`--role orchestrator`)
+
+For a session that runs a whole mission by dispatching its own
+`gpu spawn-claude` executors, `--role orchestrator` gives it an operating
+doctrine the library ships (plan, decompose into verifiable tasks, dispatch,
+check the artifacts, escalate a blocker) injected with `--append-system-prompt`:
+
+```bash
+gpu spawn-claude "land the auth refactor in src/auth and make the suite green" \
+  --role orchestrator --cwd . --permission-mode acceptEdits --max-turns 60
+```
+
+`--role orchestrator` also grants the session the one tool it needs to dispatch
+(`gpu spawn-claude`), and a spawned tree is bounded in code, not left to the
+doctrine's good behaviour:
+
+- **Depth**: the orchestrator may spawn executors; an executor may not spawn
+  anything, and a spawned session cannot become another orchestrator. A tree is
+  at most two `spawn-claude` levels.
+- **Count and concurrency**: at most 3 executors at once and 10 over the mission;
+  `gpu spawn-claude` refuses past either, tracked in a per-mission file under
+  `$GPU_HOME`.
+- **Budget**: the orchestrator is capped at $20 for the mission and each executor
+  at an equal share (`--max-budget-usd`), so the whole mission cannot exceed it.
+- Executors inherit the orchestrator's endpoint (so a `--base-url` gateway
+  carries down), and `--timeout <seconds>` kills a child that overruns.
+
+The doctrine lives in the package, so the instructions do not depend on anyone
+pasting them. `gpu agent role orchestrator` prints the same text (and `gpu agent
+role` with no name lists the roles), which is how a programmatic orchestrator
+fetches it. `--role` reads `roles/<name>.md` from the package, so new roles are
+a file away.
+
 The `gpu.yaml` needs a gateway with the right adapter:
 
 ```yaml

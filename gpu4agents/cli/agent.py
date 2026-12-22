@@ -91,3 +91,28 @@ def skill_command() -> None:
     from ..agent.install import skill_text
 
     print(skill_text(), end="")
+
+
+@agent_app.command("role")
+def role_command(
+    name: Optional[str] = typer.Argument(
+        None, help="The role whose system prompt to print (e.g. orchestrator)."
+    ),
+) -> None:
+    """Print a bundled role system prompt, or list the roles with no name.
+
+    An orchestrator that dispatches `gpu spawn-claude` executors can read this to
+    get its instructions from the library instead of a pasted prompt; it is the
+    same text `gpu spawn-claude --role <name>` injects.
+    """
+    from ..agent.role_prompts import role_names, role_prompt
+
+    if not name:
+        for role in role_names():
+            console.print(role)
+        return
+    try:
+        text = role_prompt(name)
+    except JambuError as exc:
+        handle(exc)
+    print(text)
