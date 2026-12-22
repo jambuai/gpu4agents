@@ -2,7 +2,7 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.30.1] - 2026-12-22
 
 ### Fixed
 - **`gpu recommend` no longer over-sizes the KV cache for a hybrid (Mamba/linear-attention) model, which was reporting a false "no fit".** A hybrid like Qwen3.5 interleaves full-attention and linear-attention layers — only the full-attention layers hold a KV cache that grows with context; the linear/Mamba layers keep a fixed-size state. `gpu recommend` counted every layer as full attention, so `Qwensploit-V2-27B` at 204800 context with 4 agents was sized at 302 GB and rejected, when it runs on a single 140 GB H200 NVL with FP8. It now reads the full-attention layer count from the model config (`layer_types`, else `full_attention_interval`) and sizes the KV cache from that — 16 of 64 layers for Qwen3.5 — so the card is reported as fitting. For a hybrid whose pattern it cannot read, and for a dense sliding-window model like Gemma3 (whose config also lists `full_attention` layers but whose sliding layers still hold a KV cache), it stays conservative and counts every layer. The estimate covers weights and the attention KV cache; a hybrid's linear/Mamba layers also hold a fixed per-sequence state that is not counted, so keep headroom. `gpu recommend` prints a `max_num_seqs` to set for a hybrid (at least the requested concurrency, no higher than needed) since vLLM's 1024 default overruns the Mamba cache at long context — confirm the cache fits with a real boot. The JSON gains `kv_layers` and `recommended_max_num_seqs`.
