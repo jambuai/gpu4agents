@@ -20,7 +20,13 @@ from ..core.credentials import CredentialResolver
 from ..core.errors import ConfigError, JambuError
 from ..core.model_inspect import _BYTES_PER_DTYPE, inspect_model
 from ..core.throughput import estimate_decode_tok_s
-from ..providers.gpus import memory_bandwidth_gbps
+from ..providers.gpus import compute_cap, memory_bandwidth_gbps
+
+# Native FP8 tensor cores: Ada (8.9), Hopper (9.0), Blackwell. Below this a card
+# can run FP8 weights but without the memory-bandwidth win the estimate assumes.
+_FP8_MIN_COMPUTE_CAP = 8.9
+# FP8 weights are one byte per parameter.
+_FP8_BYTES_PER_PARAM = 1.0
 from ._common import console, get_context, handle, print_json
 
 # Approximate bytes per parameter of common GGUF quants (bits-per-weight / 8).
@@ -220,6 +226,7 @@ def build_recommendation(
         # A hybrid's Mamba cache is sized for max_num_seqs; vLLM's 1024 default
         # overruns it at long context, so size it to the concurrency asked for.
         "recommended_max_num_seqs": agents if is_hybrid else None,
+        "speedup_path": None,
         "fits": best is not None,
         "offer": _offer_row(best, estimate(best)) if best else None,
         "reason": "",
@@ -238,17 +245,38 @@ def build_recommendation(
         out["suggestions"] = _suggestions(
             inspection, weight_gb, context, agents, offers, budget, fitting)
     elif min_throughput is not None and not fast_enough:
-        # Fits, but nothing (at any price) clears the speed floor.
+        # Fits, but nothing (at any price) clears the speed floor at the default
+        # dtype. Before giving up, see whether serving FP8 (+ MTP) would clear it.
+        path = None
+        if quant is None:
+            path = _fp8_speedup_path(
+                inspection, fitting, budget, min_throughput, active_b, agents,
+                out["recommended_max_num_seqs"])
         fastest = max(fitting, key=lambda o: (estimate(o) or -1))
         fastest_tok = estimate(fastest)
         out["nearest_offer"] = _offer_row(fastest, fastest_tok)
         tok_txt = f"{fastest_tok} tok/s" if fastest_tok is not None else "tok/s desconhecido"
-        out["reason"] = (
-            f"nenhuma oferta estima >= {min_throughput:g} tok/s; a mais rapida que atende "
-            f"{needed} GB e {fastest['gpu']} a US${fastest['hourly_cost_usd']:g}/h ({tok_txt}, "
-            f"oferta {fastest['id']})"
-        )
-        out["suggestions"] = _throughput_suggestions(quant, fastest_tok)
+        if path is not None:
+            out["speedup_path"] = path
+            extras = "FP8+MTP" if path["mtp"] else "FP8"
+            o = path["offer"]
+            out["reason"] = (
+                f"o dtype padrao nao chega a {min_throughput:g} tok/s (melhor ~{fastest_tok}), "
+                f"mas {extras} chega: ~{path['est_tok_s']} tok/s em {o['gpu']} a "
+                f"US${o['hourly_cost_usd']:g}/h (oferta {o['id']})"
+            )
+            args = " ".join(f"{k}={v}" for k, v in path["vllm_args"].items())
+            out["suggestions"] = [
+                f"servir {extras} nessa placa para chegar a >= {min_throughput:g} tok/s",
+                f"vllm_args: {args}",
+            ]
+        else:
+            out["reason"] = (
+                f"nenhuma oferta estima >= {min_throughput:g} tok/s; a mais rapida que atende "
+                f"{needed} GB e {fastest['gpu']} a US${fastest['hourly_cost_usd']:g}/h ({tok_txt}, "
+                f"oferta {fastest['id']})"
+            )
+            out["suggestions"] = _throughput_suggestions(quant, fastest_tok)
     else:
         # Fast enough exists (or no floor), but every such card is over budget.
         cheapest = min(fast_enough, key=lambda o: o["hourly_cost_usd"])
@@ -275,6 +303,48 @@ def _throughput_suggestions(quant: Optional[str], fastest_tok: Optional[int]) ->
     out.append("escolher um modelo menor ou, num MoE, um com menos parametros ativos")
     out.append("alugar uma placa mais rapida (maior largura de banda de memoria), se houver teto")
     return out
+
+
+def _fp8_speedup_path(
+    inspection, fitting: list[dict[str, Any]], budget: Optional[float],
+    min_throughput: float, active_b: Optional[float], agents: int,
+    recommended_max_num_seqs: Optional[int],
+) -> Optional[dict[str, Any]]:
+    """When the default dtype misses the floor, the cheapest fitting+affordable
+    FP8-capable card whose FP8 estimate clears it, with the vLLM args to get
+    there (FP8, plus MTP speculative decoding when the model ships MTP weights).
+
+    FP8 weights are half the bytes of bf16, so the memory-bound decode estimate
+    roughly doubles. None when no such card exists. Uses the bf16-fitting set:
+    FP8 only shrinks VRAM, so those cards still fit.
+    """
+    if not active_b:
+        return None
+    fp8_estimate = _tok_s_estimator(active_b, _FP8_BYTES_PER_PARAM)
+    candidates: list[tuple[dict[str, Any], int]] = []
+    for o in fitting:
+        if budget is not None and o["hourly_cost_usd"] > budget:
+            continue
+        cc = compute_cap(o.get("gpu") or "")
+        if cc is not None and cc < _FP8_MIN_COMPUTE_CAP:  # no native FP8 speedup
+            continue
+        est = fp8_estimate(o)
+        if est is not None and est >= min_throughput:
+            candidates.append((o, est))
+    if not candidates:
+        return None
+    offer, est = min(candidates, key=lambda c: c[0]["hourly_cost_usd"])
+    mtp = bool(getattr(inspection, "supports_mtp", False))
+    vllm_args: dict[str, Any] = {
+        "quantization": "fp8",
+        "max_num_seqs": recommended_max_num_seqs or agents,
+    }
+    if mtp:
+        vllm_args["speculative_config"] = {"method": "mtp", "num_speculative_tokens": 2}
+    return {
+        "quant": "fp8", "mtp": mtp,
+        "offer": _offer_row(offer, est), "est_tok_s": est, "vllm_args": vllm_args,
+    }
 
 
 def _suggestions(inspection, weight_gb, context, agents, offers, budget, fitting) -> list[str]:
@@ -422,6 +492,20 @@ def recommend_command(
             console.print(
                 f"    ~{o['est_tok_s']} tok/s is a single-stream, memory-bound estimate"
                 f"{caveat}; benchmark to confirm")
+    elif result["speedup_path"]:
+        # Not a fit at the default dtype, but FP8 (+ MTP) clears the floor.
+        path = result["speedup_path"]
+        o = path["offer"]
+        extras = "FP8+MTP" if path["mtp"] else "FP8"
+        console.print(Text(
+            f"  reachable with {extras}: {o['gpu']} {o['vram_gb']:g} GB at "
+            f"${o['hourly_cost_usd']:g}/h, ~{path['est_tok_s']} tok/s "
+            f"(offer {o['id']}, {o['region'] or '-'})", style="yellow"))
+        args = " ".join(f"{k}={v}" for k, v in path["vllm_args"].items())
+        console.print(f"    serve with: {args}")
+        console.print(
+            "    (the default-dtype offer does not clear the floor; "
+            "~tok/s is a memory-bound estimate - benchmark to confirm)")
     else:
         console.print(Text(f"  no fit: {result['reason']}", style="red"))
         for s in result["suggestions"]:

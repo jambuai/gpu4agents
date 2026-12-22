@@ -379,6 +379,15 @@ def test_dense_model_kv_layers_is_every_layer():
     assert insp.kv_layers == 32
 
 
+def test_supports_mtp_from_config():
+    # A model that ships MTP (multi-token-prediction) weights declares the layer
+    # count in its config; that gates offering MTP speculative decoding.
+    with_mtp = _inspection_with_config({"num_hidden_layers": 64, "mtp_num_hidden_layers": 1})
+    without = _inspection_with_config({"num_hidden_layers": 64})
+    assert with_mtp.supports_mtp is True
+    assert without.supports_mtp is False
+
+
 def test_sliding_window_model_keeps_every_layer():
     # Gemma3-style: layer_types alternate sliding_attention / full_attention, but
     # it is NOT a Mamba hybrid and the sliding layers DO hold a KV cache. The

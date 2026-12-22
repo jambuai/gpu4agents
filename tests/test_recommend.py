@@ -6,7 +6,7 @@ from gpu4agents.cli.recommend import build_recommendation
 KEYS = {"model", "engine", "quant", "context", "agents", "weights_gb", "kv_cache_gb",
         "vram_needed_gb", "fits", "offer", "reason", "suggestions", "nearest_offer",
         "active_params_b", "min_throughput", "est_tok_s", "est_tok_s_basis",
-        "kv_layers", "recommended_max_num_seqs"}
+        "kv_layers", "recommended_max_num_seqs", "speedup_path"}
 OFFER_KEYS = {"id", "gpu", "vram_gb", "hourly_cost_usd", "region", "est_tok_s"}
 
 
@@ -277,6 +277,60 @@ def test_all_layers_sizing_would_reject_the_same_card():
                                budget=None)
     assert out["kv_layers"] == 64
     assert out["fits"] is False
+
+
+def _mtp_inspection(total_params, bpp=2.0, mtp=True):
+    from gpu4agents.core.model_inspect import ModelInspection
+    cfg = {"num_hidden_layers": 48, "num_attention_heads": 32,
+           "num_key_value_heads": 8, "head_dim": 128}
+    if mtp:
+        cfg["mtp_num_hidden_layers"] = 1
+    return ModelInspection(repo_id="org/mtp", revision="main", total_params=total_params,
+                           bytes_per_param=bpp, hf_config=cfg)
+
+
+def test_fp8_and_mtp_rescue_a_throughput_floor_the_default_dtype_misses():
+    # 27B bf16 on an H200 NVL (~4800 GB/s) estimates ~71 tok/s, below a 100 floor.
+    # FP8 halves the bytes per token -> ~142, which clears it; the model ships MTP.
+    insp = _mtp_inspection(27_000_000_000)
+    offer = fake_offer(140, 3.52, id="h200nvl", gpu="NVIDIA H200 NVL")
+    out = build_recommendation(insp, model="org/mtp", context=8192, agents=4, quant=None,
+                               offers=[offer], budget=None, min_throughput=100)
+    assert out["fits"] is False  # the default bf16 config does not clear the floor
+    path = out["speedup_path"]
+    assert path is not None
+    assert path["quant"] == "fp8" and path["mtp"] is True
+    assert path["offer"]["id"] == "h200nvl"
+    assert path["est_tok_s"] >= 100
+    assert path["vllm_args"]["quantization"] == "fp8"
+    assert path["vllm_args"]["speculative_config"] == {"method": "mtp", "num_speculative_tokens": 2}
+    assert any("FP8" in s or "fp8" in s for s in out["suggestions"])
+
+
+def test_no_fp8_path_when_the_user_pinned_a_quant():
+    insp = _mtp_inspection(27_000_000_000)
+    out = build_recommendation(insp, model="org/mtp", context=8192, agents=4, quant="awq",
+                               offers=[fake_offer(140, 3.52, gpu="NVIDIA H200 NVL")],
+                               budget=None, min_throughput=100)
+    assert out["speedup_path"] is None
+
+
+def test_no_fp8_path_when_even_fp8_is_too_slow():
+    insp = _mtp_inspection(27_000_000_000)
+    out = build_recommendation(insp, model="org/mtp", context=8192, agents=4, quant=None,
+                               offers=[fake_offer(140, 3.52, gpu="NVIDIA H200 NVL")],
+                               budget=None, min_throughput=300)  # fp8 ~142 < 300
+    assert out["speedup_path"] is None
+
+
+def test_fp8_path_needs_an_fp8_capable_card():
+    # A100 (compute 8.0) has no native FP8; a model where fp8 would clear the
+    # floor still gets no path on it. (10B: bf16 ~81, fp8 ~163 on A100's 2039 GB/s.)
+    insp = _mtp_inspection(10_000_000_000, mtp=False)
+    out = build_recommendation(insp, model="org/mtp", context=8192, agents=1, quant=None,
+                               offers=[fake_offer(80, 1.5, gpu="NVIDIA A100 80GB")],
+                               budget=None, min_throughput=100)
+    assert out["speedup_path"] is None
 
 
 def test_negative_throughput_flags_are_rejected():

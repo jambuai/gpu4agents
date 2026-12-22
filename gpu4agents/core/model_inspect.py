@@ -185,6 +185,10 @@ class ModelInspection:
     # KV cache. None when dense, or when hybrid but the pattern is unreadable.
     n_full_attn_layers: Optional[int] = None
 
+    # True when the model ships multi-token-prediction (MTP) weights, so MTP
+    # speculative decoding is an option (vLLM speculative_config method=mtp).
+    supports_mtp: bool = False
+
     def __post_init__(self) -> None:
         cfg = self.hf_config or {}
         # Multimodal configs nest the language model under text_config.
@@ -232,6 +236,9 @@ class ModelInspection:
                 interval = cfg.get("full_attention_interval")
                 if isinstance(interval, int) and interval > 0 and self.n_hidden_layers:
                     self.n_full_attn_layers = max(1, math.ceil(self.n_hidden_layers / interval))
+        if not self.supports_mtp:
+            mtp_layers = cfg.get("mtp_num_hidden_layers")
+            self.supports_mtp = bool(isinstance(mtp_layers, int) and mtp_layers > 0)
 
     # -- derived sizing -------------------------------------------------
 
@@ -336,6 +343,7 @@ class ModelInspection:
             "active_params": self.active_params,
             "n_full_attn_layers": self.n_full_attn_layers,
             "kv_layers": self.kv_layers,
+            "supports_mtp": self.supports_mtp,
             "architectures": self.architectures,
             "model_type": self.model_type,
             "max_position_embeddings": self.max_position_embeddings,
