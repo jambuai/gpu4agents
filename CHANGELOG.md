@@ -4,6 +4,13 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+- **Editing a lifecycle or budget field in gpu.yaml now reaches a machine that is already running.** The watchdog enforces the cost cap, the idle timeout and the max lifetime on its own, and none of these is part of the instance fingerprint, so `gpu setup` reuses the machine without recreating it. Until now the reuse path never told the watchdog about the edit: `gpu setup` returned `ready` in a few seconds, `gpu status` showed the new value locally, and the watchdog kept the old one — a user who raised the cap on purpose was cut off early, and a user who lowered it to be safe kept billing past the figure they chose, with nothing warning them. `Beacon.identify()` sent only the instance id and hourly price; it now also carries a `policy` object, which the watchdog's already-existing `/identify` merge applies. A reused `gpu setup` diffs the policy computed from the current gpu.yaml against what the watchdog holds and pushes only the differences, recording a `policy_synced` event with the old and new value of each field it changed. The change rides the same token-authenticated route every other control call uses, so only a holder of the watchdog token can loosen a guard.
+
+### Added
+- **`gpu status` flags policy drift between gpu.yaml and the running machine.** When the local policy and the watchdog's disagree, the report names each field and both values (`max_session_cost_usd: local 10.0, machine 5.0`) instead of printing two policy blocks that silently disagree.
+- **`gpu policy sync` (and the `gpu_policy_sync` MCP tool) push gpu.yaml policy edits to the watchdog without re-running setup.** Both reconcile the live machine's cost cap, idle timeout, lifetime and auto-stop/destroy flags; a stopped or unreachable machine is a no-op.
+
 ## [0.26.3] - 2026-12-20
 
 - The gateway forwards a model's reasoning as it arrives, as Anthropic thinking

@@ -336,6 +336,10 @@ class Server:
             payload["setup_job"] = job
         return payload
 
+    def tool_policy_sync(self, args: dict[str, Any]) -> Any:
+        project_dir = self._project_dir(args)
+        return self._ok(self.cli(["policy", "sync"], project_dir))
+
     def tool_connection(self, args: dict[str, Any]) -> Any:
         return self._ok(self.cli(["env"], self._project_dir(args)))
 
@@ -650,6 +654,17 @@ class Server:
                 _schema({}),
                 self.tool_status,
                 read_only,
+            ),
+            Tool(
+                "gpu_policy_sync",
+                "Sync watchdog policy",
+                "Push lifecycle/budget edits in gpu.yaml (cost cap, idle timeout, max lifetime, "
+                "auto-stop/destroy) to the running machine's watchdog, which enforces them on its "
+                "own. Use after editing gpu.yaml when you do not want to re-run gpu_setup. Nothing "
+                "is rented; a stopped or unreachable machine is a no-op.",
+                _schema({}),
+                self.tool_policy_sync,
+                {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
             ),
             Tool(
                 "gpu_connection",

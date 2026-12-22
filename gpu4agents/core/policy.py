@@ -93,6 +93,44 @@ class PolicyConfig:
         return {f: getattr(self, f) for f in self.__dataclass_fields__}  # type: ignore[attr-defined]
 
 
+# Policy fields the CLI may push to a LIVE watchdog when gpu.yaml changes,
+# without recreating the instance (feedback: lifecycle/budget edits must reach
+# the running machine). Capability and environment-derived fields
+# (stop_supported, destroy_supported, stop_eliminates_billing, deadline_enforced)
+# are the machine's own truth and are never pushed; hourly_cost_usd rides its
+# own /identify field, not this set.
+SYNCABLE_POLICY_FIELDS = (
+    "idle_timeout_s",
+    "max_lifetime_s",
+    "heartbeat_grace_s",
+    "auto_stop",
+    "auto_destroy",
+    "allow_indefinite_lock",
+    "max_session_cost_usd",
+    "stopped_ttl_s",
+    "keep_disk",
+)
+
+
+def diff_policy(local: dict, remote: dict, fields=SYNCABLE_POLICY_FIELDS) -> dict:
+    """Syncable fields whose local value differs from the remote one.
+
+    Returns ``{field: {"old": remote_value, "new": local_value}}`` for each
+    field present locally whose remote value disagrees (a field absent on the
+    remote counts as ``None``). Pure and stdlib-only: this module is inlined
+    verbatim into the remote watchdog.
+    """
+    changes: dict[str, dict] = {}
+    for name in fields:
+        if name not in local:
+            continue
+        new = local.get(name)
+        old = remote.get(name)
+        if old != new:
+            changes[name] = {"old": old, "new": new}
+    return changes
+
+
 @dataclass
 class Snapshot:
     """Everything the policy needs to decide. Times are unix seconds."""

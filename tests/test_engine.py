@@ -1448,3 +1448,97 @@ def test_onstart_created_at_has_no_fractional_seconds(write_config):
     script = eng._build_onstart("t" * 43)
     agent_config = _onstart_agent_config(script)
     assert agent_config["created_at"] == int(agent_config["created_at"])
+
+
+# -- policy sync: gpu.yaml edits must reach a live watchdog (feedback #1) -------
+
+
+class _RecordingWatchdog:
+    """A reachable watchdog that remembers its policy and records identify()."""
+
+    def __init__(self, remote_policy: dict):
+        self._policy = dict(remote_policy)
+        self.identify_calls: list[dict] = []
+
+    def ping(self):
+        return True
+
+    def try_state(self):
+        return {"policy": dict(self._policy)}
+
+    def identify(self, instance_id, hourly_cost_usd=None, policy=None):
+        self.identify_calls.append(
+            {"instance_id": instance_id, "hourly_cost_usd": hourly_cost_usd, "policy": policy}
+        )
+        if policy:
+            self._policy.update(policy)
+        return {"ok": True, "policy_changes": {}}
+
+
+def test_sync_watchdog_policy_pushes_only_the_changed_fields(write_config, monkeypatch):
+    config = write_config(budget={"max_session_cost_usd": 10.0})
+    engine = make_engine(config)
+    state = engine.setup(wait=False)
+    remote = engine.policy_config(state.hourly_cost_usd).to_dict()
+    remote["max_session_cost_usd"] = 5.0  # the machine still holds the old cap
+    watchdog = _RecordingWatchdog(remote)
+    monkeypatch.setattr(engine, "beacon", lambda _s: watchdog)
+
+    result = engine.sync_watchdog_policy(state)
+
+    assert watchdog.identify_calls[-1]["policy"] == {"max_session_cost_usd": 10.0}
+    assert result["changed"] == {"max_session_cost_usd": {"old": 5.0, "new": 10.0}}
+    assert any(e["event"] == "policy_synced" for e in engine.events.tail(limit=20))
+
+
+def test_sync_watchdog_policy_is_a_noop_when_already_in_sync(write_config, monkeypatch):
+    config = write_config(budget={"max_session_cost_usd": 10.0})
+    engine = make_engine(config)
+    state = engine.setup(wait=False)
+    remote = engine.policy_config(state.hourly_cost_usd).to_dict()
+    watchdog = _RecordingWatchdog(remote)
+    monkeypatch.setattr(engine, "beacon", lambda _s: watchdog)
+
+    result = engine.sync_watchdog_policy(state)
+
+    assert result["changed"] == {}
+    assert watchdog.identify_calls == []  # nothing to push
+
+
+def test_reusing_a_ready_instance_reconciles_the_watchdog_policy(write_config, monkeypatch):
+    """The reuse path (no recreate) must reconcile policy to the live machine.
+
+    This is the reported bug: `gpu setup` returns `ready` in ~8s and never
+    pushes an edited cap. Behaviour of the push itself is covered above; here we
+    prove the reuse path invokes it.
+    """
+    config = write_config(budget={"max_session_cost_usd": 10.0})
+    engine = make_engine(config)
+    engine.setup(wait=False)  # an instance now exists
+
+    synced: list = []
+    monkeypatch.setattr(engine, "ensure_ready", lambda state=None: engine.store.load())
+    monkeypatch.setattr(
+        engine,
+        "sync_watchdog_policy",
+        lambda state: synced.append(True) or {"changed": {}, "reachable": True},
+    )
+    engine.setup(wait=True)
+
+    assert synced, "reusing a ready instance (wait) must reconcile the watchdog policy"
+
+
+def test_sync_watchdog_policy_lowers_a_cap_too(write_config, monkeypatch):
+    """Acceptance: the test must cover raising AND lowering a live cap."""
+    config = write_config(budget={"max_session_cost_usd": 5.0})
+    engine = make_engine(config)
+    state = engine.setup(wait=False)
+    remote = engine.policy_config(state.hourly_cost_usd).to_dict()
+    remote["max_session_cost_usd"] = 20.0  # the machine holds a looser cap
+    watchdog = _RecordingWatchdog(remote)
+    monkeypatch.setattr(engine, "beacon", lambda _s: watchdog)
+
+    result = engine.sync_watchdog_policy(state)
+
+    assert watchdog.identify_calls[-1]["policy"] == {"max_session_cost_usd": 5.0}
+    assert result["changed"] == {"max_session_cost_usd": {"old": 20.0, "new": 5.0}}

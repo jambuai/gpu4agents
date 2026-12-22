@@ -29,6 +29,8 @@ INSTANCE_IDLE = "instance_idle"
 INSTANCE_LOCKED = "instance_locked"
 INSTANCE_UNLOCKED = "instance_unlocked"
 INSTANCE_STOPPED = "instance_stopped"
+# A lifecycle/budget edit in gpu.yaml was pushed to the live watchdog.
+POLICY_SYNCED = "policy_synced"
 INSTANCE_STARTED = "instance_started"
 INSTANCE_DESTROYED = "instance_destroyed"
 LIFECYCLE_GUARD_TRIGGERED = "lifecycle_guard_triggered"

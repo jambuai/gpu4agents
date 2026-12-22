@@ -351,6 +351,29 @@ def test_identify_teaches_the_watchdog_who_it_is(agent_factory):
     assert state["policy"]["hourly_cost_usd"] == 1.25
 
 
+def test_identify_forwards_a_policy_override(agent_factory):
+    """Editing a lifecycle/budget field must be able to reach a live watchdog."""
+    agent = agent_factory(policy(idle_timeout_s=3600.0, max_session_cost_usd=5.0))
+    agent.client.identify("99", hourly_cost_usd=1.25, policy={"max_session_cost_usd": 10.0})
+    remote = agent.client.state()["policy"]
+    assert remote["max_session_cost_usd"] == 10.0
+    assert remote["hourly_cost_usd"] == 1.25
+
+
+def test_a_policy_change_through_identify_is_recorded_for_audit(agent_factory):
+    agent = agent_factory(policy(idle_timeout_s=3600.0, max_session_cost_usd=5.0))
+    agent.client.identify("99", policy={"max_session_cost_usd": 10.0})
+    synced = agent.records("policy_synced")
+    assert synced, "raising the cap on a live machine must be auditable"
+    assert synced[-1]["changes"]["max_session_cost_usd"] == {"old": 5.0, "new": 10.0}
+
+
+def test_identify_with_an_unchanged_policy_records_no_audit_event(agent_factory):
+    agent = agent_factory(policy(idle_timeout_s=3600.0, max_session_cost_usd=5.0))
+    agent.client.identify("99", policy={"max_session_cost_usd": 5.0})
+    assert agent.records("policy_synced") == []
+
+
 def test_manual_shutdown_route(agent_factory):
     agent = agent_factory(policy(idle_timeout_s=3600.0))
     agent.client.shutdown("destroy", reason="manual")

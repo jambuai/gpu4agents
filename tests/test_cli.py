@@ -918,3 +918,19 @@ def test_ensure_gateway_auto_spawns_when_absent(monkeypatch):
     ctx = types.SimpleNamespace(config=lambda: types.SimpleNamespace(project_dir="/tmp"))
     cl._ensure_gateway(ctx, "127.0.0.1", 18090)
     assert calls == [1]
+
+
+def test_policy_sync_without_an_instance_is_a_noop(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    result = runner.invoke(app, ["--json", "policy", "sync"])
+    assert result.exit_code == 0, result.stdout
+    payload = json.loads(result.stdout)
+    assert payload["changed"] == {}
+    assert payload["reachable"] is False
+
+
+def test_help_lists_policy():
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    assert "policy" in result.stdout

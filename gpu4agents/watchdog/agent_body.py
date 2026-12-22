@@ -908,6 +908,7 @@ def dispatch(path, body):
     if path == "/identify":
         # The instance id only exists after creation, and the onstart script is
         # baked before that; the CLI tells the watchdog who it is once it can.
+        changes = {}
         with _LOCK:
             if body.get("instance_id"):
                 _STATE["instance_id"] = str(body["instance_id"])
@@ -915,11 +916,23 @@ def dispatch(path, body):
             if body.get("hourly_cost_usd") is not None:
                 overrides["hourly_cost_usd"] = float(body["hourly_cost_usd"])
             if body.get("policy"):
+                # Record what actually changed in the enforced policy, so a cap
+                # raised or lowered on a live machine is auditable (the route
+                # already requires the control token, so the change is attested).
+                before = policy_config().to_dict()
                 overrides.update(dict(body["policy"]))
+                after = policy_config().to_dict()
+                changes = {
+                    k: {"old": before.get(k), "new": after.get(k)}
+                    for k in body["policy"]
+                    if before.get(k) != after.get(k)
+                }
             _STATE["last_activity"] = now
             save_state()
         log_event("watchdog_identified", instance_id=_STATE.get("instance_id"))
-        return 200, {"ok": True, "instance_id": _STATE.get("instance_id")}
+        if changes:
+            log_event("policy_synced", changes=changes)
+        return 200, {"ok": True, "instance_id": _STATE.get("instance_id"), "policy_changes": changes}
 
     if path == "/activity":
         touch()
