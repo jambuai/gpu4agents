@@ -326,7 +326,10 @@ def _fp8_speedup_path(
         if budget is not None and o["hourly_cost_usd"] > budget:
             continue
         cc = compute_cap(o.get("gpu") or "")
-        if cc is not None and cc < _FP8_MIN_COMPUTE_CAP:  # no native FP8 speedup
+        # Require a KNOWN compute capability >= 8.9: an unknown card might be a
+        # Turing (no FP8 at all), so claiming the FP8 speedup on it would be a
+        # promise we cannot keep. Unknown is excluded, the safe direction.
+        if cc is None or cc < _FP8_MIN_COMPUTE_CAP:
             continue
         est = fp8_estimate(o)
         if est is not None and est >= min_throughput:
@@ -335,10 +338,10 @@ def _fp8_speedup_path(
         return None
     offer, est = min(candidates, key=lambda c: c[0]["hourly_cost_usd"])
     mtp = bool(getattr(inspection, "supports_mtp", False))
-    vllm_args: dict[str, Any] = {
-        "quantization": "fp8",
-        "max_num_seqs": recommended_max_num_seqs or agents,
-    }
+    vllm_args: dict[str, Any] = {"quantization": "fp8"}
+    # max_num_seqs only matters (and only protects the Mamba cache) for a hybrid.
+    if recommended_max_num_seqs:
+        vllm_args["max_num_seqs"] = recommended_max_num_seqs
     if mtp:
         vllm_args["speculative_config"] = {"method": "mtp", "num_speculative_tokens": 2}
     return {
@@ -502,10 +505,10 @@ def recommend_command(
             f"${o['hourly_cost_usd']:g}/h, ~{path['est_tok_s']} tok/s "
             f"(offer {o['id']}, {o['region'] or '-'})", style="yellow"))
         args = " ".join(f"{k}={v}" for k, v in path["vllm_args"].items())
-        console.print(f"    serve with: {args}")
+        console.print(f"    serve with (starting point): {args}")
         console.print(
-            "    (the default-dtype offer does not clear the floor; "
-            "~tok/s is a memory-bound estimate - benchmark to confirm)")
+            "    (the default-dtype offer does not clear the floor; ~tok/s is a "
+            "memory-bound estimate and MTP acceptance varies - benchmark to confirm)")
     else:
         console.print(Text(f"  no fit: {result['reason']}", style="red"))
         for s in result["suggestions"]:

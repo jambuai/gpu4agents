@@ -304,7 +304,18 @@ def test_fp8_and_mtp_rescue_a_throughput_floor_the_default_dtype_misses():
     assert path["est_tok_s"] >= 100
     assert path["vllm_args"]["quantization"] == "fp8"
     assert path["vllm_args"]["speculative_config"] == {"method": "mtp", "num_speculative_tokens": 2}
+    assert "max_num_seqs" not in path["vllm_args"]  # non-hybrid: do not pin batching
     assert any("FP8" in s or "fp8" in s for s in out["suggestions"])
+
+
+def test_fp8_path_not_offered_on_a_card_with_no_fp8_support():
+    # A Turing card (RTX 2070, compute 7.5) has no FP8 tensor cores; even if the
+    # FP8 estimate would clear the floor, the path must not promise it.
+    insp = _mtp_inspection(7_000_000_000, mtp=False)
+    out = build_recommendation(insp, model="org/mtp", context=8192, agents=1, quant=None,
+                               offers=[fake_offer(48, 0.2, gpu="NVIDIA RTX 2070")],
+                               budget=None, min_throughput=20)
+    assert out["speedup_path"] is None
 
 
 def test_no_fp8_path_when_the_user_pinned_a_quant():
