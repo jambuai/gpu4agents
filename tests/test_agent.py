@@ -85,7 +85,20 @@ def test_every_tool_has_a_valid_schema_and_annotations(tmp_path):
     by_name = {t["name"]: t for t in tools}
     assert by_name["gpu_destroy"]["annotations"]["destructiveHint"] is True
     assert by_name["gpu_status"]["annotations"]["readOnlyHint"] is True
+    assert by_name["gpu_eta"]["annotations"]["readOnlyHint"] is True
     assert "COSTS MONEY" in by_name["gpu_setup"]["description"]
+
+
+def test_eta_tool_reports_none_without_an_instance(tmp_path, monkeypatch):
+    monkeypatch.setenv("VAST_API_KEY", "x")
+    server = Server(project=tmp_path)
+    error, _ = _call(
+        server, "gpu_init", model="Qwen/Qwen2.5-0.5B-Instruct", max_hourly_cost_usd=0.4, min_vram_gb=16
+    )
+    assert not error
+    error, out = _call(server, "gpu_eta")
+    assert not error and out["phase"] == "none"
+    assert out["ready"] is False and out["instance_id"] is None
 
 
 # -- tools against the real CLI (no provider calls) -------------------------

@@ -460,6 +460,26 @@ def test_changed_server_code_is_redeployed_on_the_same_machine(served):
     assert reply.json()["version"] == 2
 
 
+def test_redeploy_clears_a_stale_boot_in_progress_so_eta_reports_ready(served):
+    # A redeploy brings every server (primary and secondaries) up, so it must
+    # clear the boot-in-progress markers and any prior failure, or `gpu eta`
+    # would keep reporting the repaired machine as still booting / failed.
+    engine, provider, marker, server_dir = served
+    engine.setup()
+    with engine.store.process_lock():
+        s = engine.store.load()
+        s.boot_started_at = 1.0
+        s.boot_kind = "cold"
+        s.last_setup_error = "a secondary that failed on the earlier, incomplete boot"
+        engine.store.save(s)
+
+    engine.redeploy()
+
+    saved = engine.store.load()
+    assert saved.boot_started_at is None and saved.boot_kind is None
+    assert saved.last_setup_error is None
+
+
 def test_a_model_server_that_fails_to_start_is_reported_and_cleaned_up(served):
     engine, provider, marker, server_dir = served
     (server_dir / "gpujob.yaml").write_text("run: python3 server.py\nsetup: echo 'no such package' >&2; exit 1\n")

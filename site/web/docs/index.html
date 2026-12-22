@@ -922,6 +922,7 @@ conn = ensure_gpu()
           <tr><td><code>gpu_offers</code></td><td>cheapest matching machines and their price; with <code>for_minutes_on_4090</code>, ranked by the cost of the whole job</td><td class="no">no</td></tr>
           <tr><td><code>gpu_setup</code></td><td>rent or restart, wait for the model (background job, re-attachable); with <code>offer_id</code>, only the card the user approved, at its quoted price; reports <code>rented</code> vs <code>quoted</code></td><td class="yes">yes</td></tr>
           <tr><td><code>gpu_status</code></td><td>state, cost so far, idle time, the watchdog's next move</td><td class="no">no</td></tr>
+          <tr><td><code>gpu_eta</code></td><td>boot phase and the seconds left, calibrated by past boots; never waits (<code>gpu eta</code> / <code>gpu wait</code>)</td><td class="no">no</td></tr>
           <tr><td><code>gpu_connection</code></td><td><code>base_url</code>, <code>api_key</code>, <code>model</code> without starting anything</td><td class="no">no</td></tr>
           <tr><td><code>gpu_run</code></td><td>run a local command with the endpoint in its environment</td><td>if it has to start the machine</td></tr>
           <tr><td><code>gpu_job_run</code> · <code>_status</code> · <code>_pull</code> · <code>_cancel</code></td><td>run code on the GPU and bring the outputs back</td><td class="yes">yes</td></tr>

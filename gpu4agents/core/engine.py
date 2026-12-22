@@ -21,6 +21,7 @@ from ..providers.registry import load_builtin_providers
 from ..runtime import runtime_registry
 from ..runtime.base import ENDPOINT_NAME, HOST_NETWORK_FAILURE_PATTERN, ModelRuntime, image_tag, max_cuda
 from ..watchdog.builder import build_agent_config, build_agent_source, build_onstart_script
+from . import boot
 from . import events as ev
 from . import policy
 from . import beacon as beacon_mod
@@ -45,7 +46,7 @@ from .errors import (
 )
 from .events import EventLog
 from .execution import ExecutionManager, Heartbeat
-from .health import wait_for_healthy
+from .health import probe as health_probe, wait_for_healthy
 from ..runtime.service import SERVICE_LABEL
 from .job import (
     JobClient,
@@ -96,6 +97,31 @@ _PULL_RETRY = re.compile(r"\bretrying\b", re.IGNORECASE)
 LOG_SOURCES = ("runtime", "onstart", "watchdog", "provider")
 # Runtime log lines quoted in the error when the model server dies at boot.
 STARTUP_FAILURE_LOG_LINES = 30
+# First-boot estimate before this project has any history, in seconds. Measured
+# first boots ranged ~320-730s across cards (H200 FP8, RTX PRO 6000, RTX 3090);
+# the median sits near here and history replaces it after the first success.
+DEFAULT_BOOT_ESTIMATE_S = 600.0
+# A restart from stopped reuses the pulled image and downloaded weights, so it
+# is about a minute, not a cold boot. Used when there is no restart history yet.
+DEFAULT_RESTART_ESTIMATE_S = 60.0
+# Short, single-shot health probe `gpu eta` uses to decide readiness; it must
+# not turn a status read into a long wait.
+HEALTH_PROBE_S = 3.0
+# The next action to offer for each boot phase, so `gpu eta`/`gpu wait` never
+# show a problem without the command that resolves it.
+_ETA_NEXT = {
+    "none": "run `gpu setup` to provision a machine.",
+    "provisioning": "wait; `gpu logs --source provider` shows provider progress.",
+    "booting": "wait; `gpu logs --source onstart` shows the image pull.",
+    "downloading_weights": "wait; `gpu logs --source onstart` shows the download.",
+    "loading_model": "wait; `gpu logs --source runtime` shows the model load.",
+    "ready": (
+        "connect with `gpu env` or run work with `gpu run`; it idle-shuts-down "
+        "if left unused (`gpu lock --for 2h` holds it, `gpu status` shows the timer)."
+    ),
+    "stopped": "run `gpu setup` to restart it (about a minute).",
+    "failed": "see `gpu logs --source runtime`; `gpu destroy` if an instance remains.",
+}
 # How long read-only commands wait for a busy lock before reporting the last
 # saved state instead: a setup holds it for the whole boot, often 10+ minutes.
 READ_LOCK_WAIT_S = 3.0
@@ -537,6 +563,11 @@ class Engine:
                 state.state = InstanceState.STOPPED.value
             else:
                 state.state = status.state.value
+            if state.state in (InstanceState.STOPPED.value, InstanceState.FAILED.value):
+                # A stopped or failed machine's endpoint is dead; a restart gets
+                # a new one. Drop it so nothing (`gpu eta`) probes an address
+                # that may now answer for another tenant.
+                state.endpoint = None
             if status.state in (InstanceState.STOPPED, InstanceState.FAILED):
                 for record in state.workloads.values():
                     if record.state in ("running", "queued"):
@@ -906,6 +937,14 @@ class Engine:
         )
         return out
 
+    def _refuse_no_wait_for_client_deploy(self, wait: bool) -> None:
+        if not wait and (self.runtime.service or self.config.has_services):
+            raise ConfigError(
+                "--no-wait cannot background this runtime: its server is deployed during "
+                "setup, not by a launcher on the machine. Run `gpu setup` (it waits through "
+                "the boot) for an hf/custom model or any configured service."
+            )
+
     def setup(
         self,
         *,
@@ -921,6 +960,13 @@ class Engine:
 
         with self.store.process_lock():
             state = self._reconcile(self.store.load())
+            # A new setup attempt supersedes any earlier failure, so a later
+            # `gpu eta` does not report a stale one (even if this attempt is
+            # refused before provisioning, e.g. over budget). Persist the clear
+            # now, before any such early raise, or it is lost.
+            if state.last_setup_error is not None:
+                state.last_setup_error = None
+                self.store.save(state)
 
             # -- idempotency (spec section 23) -----------------------------
             if state.has_instance():
@@ -940,8 +986,18 @@ class Engine:
                     # already up, so --no-wait does not silently keep the old cap.
                     self._report_policy_sync(self.sync_watchdog_policy(state))
                     return state
+                # A client-deployed runtime (an hf/custom primary, or any
+                # secondary service) has its server pushed to the box *during*
+                # setup: there is no background launcher to come up on its own,
+                # so --no-wait on a fresh machine would leave it idle and
+                # billing with nothing to wait for. Refuse *before* destroying
+                # the machine being replaced, not after.
+                self._refuse_no_wait_for_client_deploy(wait)
                 self.echo(f"~ replacing instance {state.instance_id}")
                 self._terminate(state, action=policy.ACTION_DESTROY, reason="recreate")
+
+            # Same refusal for a first provision (no instance to replace).
+            self._refuse_no_wait_for_client_deploy(wait)
 
             # -- provision ------------------------------------------------
             token = watchdog_pkg.generate_token()
@@ -1053,6 +1109,9 @@ class Engine:
         state.created_at = instance.created_at or utc_now()
         state.last_activity = utc_now()
         state.starting = True
+        state.last_setup_error = None  # a fresh boot clears the previous failure
+        state.boot_started_at = state.created_at  # a cold boot's clock starts now
+        state.boot_kind = "cold"
         state.state = InstanceState.PROVISIONING.value
         state.hourly_cost_usd = instance.hourly_cost_usd
         state.locked = False
@@ -1086,7 +1145,7 @@ class Engine:
             self.echo(f"! {compared['warning']}")
         if not wait:
             return state
-        return self.ensure_ready(state=state)
+        return self.ensure_ready(state=state, fresh_boot=True)
 
     def _host_failed(
         self,
@@ -1198,6 +1257,9 @@ class Engine:
 
     def _fail_setup(self, state: RuntimeState, exc: BaseException) -> None:
         cfg = self.config
+        # Keep the reason on the state: cleanup below may destroy the instance,
+        # and without this `gpu eta` would see "no machine" and no cause.
+        state.last_setup_error = str(exc)
         self.events.emit(ev.SETUP_FAILED, error=str(exc), error_type=type(exc).__name__)
         if state.instance_id:
             self._keep_failure_log(state)
@@ -1217,9 +1279,18 @@ class Engine:
     # readiness
     # ------------------------------------------------------------------
 
-    def ensure_ready(self, state: Optional[RuntimeState] = None) -> RuntimeState:
-        """Guarantee the configured runtime is available (spec section 16)."""
+    def ensure_ready(
+        self, state: Optional[RuntimeState] = None, fresh_boot: bool = False
+    ) -> RuntimeState:
+        """Guarantee the configured runtime is available (spec section 16).
+
+        ``fresh_boot`` is set by `_provision` for a just-created machine; a
+        restart-from-stopped is detected here. Either one is a real boot whose
+        duration feeds the `gpu eta` history; a no-op reuse of an already-serving
+        machine is not.
+        """
         with self.store.process_lock():
+            did_boot = fresh_boot
             state = state if state is not None else self._reconcile(self.store.load())
 
             if not state.has_instance():
@@ -1231,23 +1302,41 @@ class Engine:
                 raise StateError("state has an instance id but no instance record")
 
             if state.state == InstanceState.STOPPED.value:
+                did_boot = True
                 if not self.provider.capabilities.stop:
                     raise UnsupportedCapabilityError(
                         f"provider '{self.provider.name}' cannot restart instances"
                     )
                 self.echo(f"> starting instance {instance.id}")
                 parked = bool(self.config.lifecycle.park)
+                # Clear the old endpoint and mark STARTING *before* the provider
+                # call, and persist it: from this moment a concurrent `gpu eta`
+                # must not see the stale stopped state or probe the dead address.
+                state.starting = True
+                state.state = InstanceState.STARTING.value
+                state.endpoint = None
+                state.boot_started_at = time.time()  # a restart's boot clock starts now
+                state.boot_kind = "restart"
+                self.store.save(state)
                 try:
                     instance = self.provider.start(instance)
                     state.instance = instance
-                    state.starting = True
                     state.mark_billable(True)  # billing resumes now, not at the next reconcile
                     state.mark_session_start()  # max_lifetime and budget restart with it
+                    self.store.save(state)
                     self.events.emit(ev.INSTANCE_STARTED, instance_id=instance.id)
                     if parked:
                         instance = self._wait_running(state, timeout=PARK_RESTART_S)
                 except (HostFailure, ProviderError) as exc:
                     if not parked:
+                        # Undo the pre-start STARTING mark, or the saved state
+                        # keeps `starting` and suppresses the local idle rule
+                        # until the next successful ensure_ready.
+                        state.starting = False
+                        state.state = InstanceState.STOPPED.value
+                        state.boot_started_at = None
+                        state.boot_kind = None
+                        self.store.save(state)
                         raise
                     return self._unpark_cold(state, exc)
 
@@ -1283,6 +1372,17 @@ class Engine:
 
             state.starting = False
             state.state = InstanceState.READY.value
+            state.last_setup_error = None
+            # Record the boot this call actually waited through (cold or restart),
+            # timed from when it began, then clear the in-progress markers. A
+            # no-op reuse never set them, so it records nothing.
+            if state.boot_started_at is not None:
+                if did_boot:
+                    self._record_boot(
+                        state, time.time() - state.boot_started_at, state.boot_kind or "cold"
+                    )
+                state.boot_started_at = None
+                state.boot_kind = None
             state.touch()
             self.store.save(state)
             self._pull_watchdog_events(state)
@@ -1497,6 +1597,149 @@ class Engine:
             result = self.sync_watchdog_policy(state)
             result["instance_id"] = state.instance_id
             return result
+
+    def _boot_history(self) -> boot.BootHistory:
+        return boot.BootHistory(self.store.dir)
+
+    def _record_boot(self, state: RuntimeState, seconds: float, kind: str) -> None:
+        """Remember how long this boot took, to calibrate the next ETA.
+
+        ``seconds`` is measured across this ensure_ready call, not from
+        ``created_at``, so a reuse or a long-stopped machine cannot contribute a
+        bogus multi-hour figure. An implausible value (beyond the configured
+        boot + startup budget) is dropped rather than poisoning the median.
+        """
+        cap = self.config.boot_timeout_s + self.config.startup_timeout_s + 300.0
+        if seconds <= 0 or seconds > cap:
+            return
+        gpu = state.instance.gpu_name if state.instance else ""
+        self._boot_history().record(seconds, gpu=gpu or "", model=self.config.model.id, kind=kind)
+
+    def eta(self) -> dict[str, Any]:
+        """Boot progress without blocking: the current phase, whether the
+        machine is ready or has failed, and an estimate of the time left
+        calibrated by this project's past boots. One round of observations, no
+        waiting - safe to poll (that is what `gpu wait` does). Like `gpu status`
+        it tolerates a setup holding the process lock: it then reads the last
+        saved state and still asks the watchdog, which needs no lock."""
+        state, busy = self._observe()
+
+        inst = InstanceState(state.state) if state.instance_id else None
+        running = {
+            InstanceState.STARTING,
+            InstanceState.READY,
+            InstanceState.BUSY,
+            InstanceState.IDLE,
+        }
+        engine_none = self.config.runtime.engine == "none"
+
+        stopped = inst in (InstanceState.STOPPED, InstanceState.DESTROYED) if inst else False
+
+        client = self.beacon(state)
+        remote = client.try_state() if client is not None else None
+        remote = remote if isinstance(remote, dict) else None
+        watchdog_reachable = remote is not None
+        runtime_exited = bool(remote) and remote.get("runtime_alive") is False
+
+        # Readiness is the model answering its health URL, not the launcher
+        # process being alive (that is true the whole time weights download).
+        # One short probe; skip it for a bare engine:none machine (nothing to
+        # probe) and for any machine the saved state calls stopped - its old
+        # endpoint may now answer for someone else, and a restart always clears
+        # the endpoint before it reuses the state, so there is nothing to probe.
+        healthy = None
+        if not engine_none and state.endpoint and not stopped:
+            ok, _detail = health_probe(
+                self.runtime.health_url(state.endpoint), timeout=HEALTH_PROBE_S
+            )
+            healthy = ok
+
+        fetching = False
+        if watchdog_reachable and healthy is not True and client is not None:
+            fs = client.fetch_status()
+            fetching = isinstance(fs, dict) and fs.get("state") in ("planning", "fetching")
+
+        phase, ready, failed = boot.boot_phase(
+            has_instance=state.has_instance(),
+            setup_active=busy,
+            provider_terminal_failed=inst == InstanceState.FAILED,
+            provider_terminal_stopped=stopped,
+            provider_running=inst in running if inst else False,
+            watchdog_reachable=watchdog_reachable,
+            healthy=healthy,
+            saved_ready=state.state
+            in (InstanceState.READY.value, InstanceState.IDLE.value, InstanceState.BUSY.value)
+            and not state.starting
+            # The watchdog clears `starting` once the *primary* answers, even if
+            # a secondary service never came up. boot_started_at stays set until
+            # ensure_ready finishes for real, so it is the honest "boot done"
+            # signal here - but only for services, since a bare --no-wait machine
+            # never runs ensure_ready and would otherwise never read ready.
+            and not (self.config.has_services and state.boot_started_at is not None),
+            has_services=self.config.has_services,
+            fetching=fetching,
+            runtime_exited=runtime_exited,
+            engine_none=engine_none,
+        )
+
+        # A setup that failed definitively (its reason is on the state) is a
+        # failure, whether the instance was cleaned up or kept - unless a setup
+        # is running now (the failure may be from a prior attempt) or the machine
+        # has since come healthy.
+        if state.last_setup_error and not busy and not ready and phase != "failed":
+            phase, ready, failed = "failed", False, True
+
+        on_ladder = phase in boot.PHASES and not ready
+        if on_ladder:
+            start = state.boot_started_at or state.running_since or state.created_at
+            elapsed = max(0.0, time.time() - start) if start else 0.0
+            kind = state.boot_kind
+            default = DEFAULT_RESTART_ESTIMATE_S if kind == "restart" else DEFAULT_BOOT_ESTIMATE_S
+            estimate = self._boot_history().estimate(model=self.config.model.id, kind=kind) or default
+            eta_s = max(0.0, estimate - elapsed)
+            progress = round(min(0.99, elapsed / estimate), 2) if estimate else 0.0
+        else:
+            # Ready, failed, stopped or none: a boot clock and an ETA are
+            # meaningless, and a stale created_at age must not show as "elapsed".
+            elapsed = estimate = eta_s = None
+            progress = 1.0 if ready else 0.0
+
+        # A machine that failed setup with its instance kept (cleanup off) can
+        # come up on its own later. Once it reads ready, drop the stale failure
+        # reason so a single later probe miss does not flip eta back to failed.
+        if ready and not busy and state.last_setup_error is not None:
+            try:
+                with self.store.process_lock(timeout=READ_LOCK_WAIT_S):
+                    fresh = self.store.load()
+                    fresh.last_setup_error = None
+                    self.store.save(fresh)
+            except LockBusy:
+                pass
+
+        reason = None
+        if failed:
+            reason = (
+                self._runtime_exited(state)
+                or state.last_setup_error
+                or state.watchdog.last_error
+                or "the boot failed"
+            )
+
+        return {
+            "instance_id": state.instance_id,
+            "state": state.state if state.instance_id else "none",
+            "phase": phase,
+            "phases": list(boot.PHASES),
+            "phase_index": boot.PHASES.index(phase) if phase in boot.PHASES else None,
+            "ready": ready,
+            "failed": failed,
+            "reason": reason,
+            "next": _ETA_NEXT.get(phase),
+            "elapsed_s": None if elapsed is None else round(elapsed, 1),
+            "estimated_total_s": None if estimate is None else round(estimate, 1),
+            "eta_s": None if eta_s is None else round(eta_s, 1),
+            "progress": progress,
+        }
 
     def _start_fetch(self, state: RuntimeState) -> None:
         """Have the watchdog fetch the weights; the launcher waits for them."""
@@ -2260,6 +2503,12 @@ class Engine:
             self._wait_runtime(state)
             state.starting = False
             state.state = InstanceState.READY.value
+            # A successful redeploy means every server (primary and secondaries)
+            # is up: clear the boot-in-progress markers and any prior failure so
+            # `gpu eta` reports this repaired machine as ready.
+            state.boot_started_at = None
+            state.boot_kind = None
+            state.last_setup_error = None
             state.touch()
             self.store.save(state)
             return state
@@ -2471,12 +2720,28 @@ class Engine:
         if instance is None or not self.provider.capabilities.stop:
             raise StateError(f"instance {state.instance_id} cannot be started again")
         self.echo(f"> starting instance {instance.id} to download job results")
-        instance = self.provider.start(instance)
+        # Drop the stale endpoint before the restart so a concurrent `gpu eta`
+        # does not probe the dead address and call the machine ready.
+        state.state = InstanceState.STARTING.value
+        state.endpoint = None
+        state.boot_started_at = time.time()
+        state.boot_kind = "restart"
+        self.store.save(state)
+        try:
+            instance = self.provider.start(instance)
+        except BaseException:
+            # The wake failed: leave the state STOPPED, not a phantom STARTING
+            # that later reads as a billable running machine (which could let an
+            # idle rule destroy a stopped machine that still holds job results).
+            state.state = InstanceState.STOPPED.value
+            state.boot_started_at = None
+            state.boot_kind = None
+            self.store.save(state)
+            raise
         state.instance = instance
         state.mark_billable(True)
         state.mark_session_start()
         self.events.emit(ev.INSTANCE_STARTED, instance_id=instance.id, reason="job_outputs")
-        state.state = InstanceState.STARTING.value
         self.store.save(state)
         instance = self._wait_running(state)
         state.instance = instance
@@ -2899,6 +3164,11 @@ class Engine:
         with self.store.process_lock():
             state = self._reconcile(self.store.load())
             if not state.instance_id:
+                # No machine, but a prior setup failure may linger; destroying
+                # resolves it, so `gpu eta` stops reporting a stale failure.
+                if state.last_setup_error is not None:
+                    state.last_setup_error = None
+                    self.store.save(state)
                 self.echo("= nothing to destroy")
                 return {"changed": False, "state": state.state}
             if not discard_outputs:
@@ -2935,6 +3205,11 @@ class Engine:
             )
             raise
 
+        # A deliberate stop or destroy resolves a prior setup failure; only the
+        # setup-failure cleanup itself keeps the reason (it set it moments ago).
+        if reason != "setup_failure":
+            state.last_setup_error = None
+
         if action == policy.ACTION_DESTROY:
             state.clear_instance(InstanceState.DESTROYED.value)
             self.events.emit(ev.INSTANCE_DESTROYED, instance_id=instance_id, reason=reason)
@@ -2942,6 +3217,11 @@ class Engine:
         else:
             state.state = InstanceState.STOPPED.value
             state.starting = False
+            # The endpoint and boot markers are gone with the running machine; a
+            # restart assigns a new address, so `gpu eta` must not probe the old.
+            state.endpoint = None
+            state.boot_started_at = None
+            state.boot_kind = None
             state.mark_billable(False)
             state.mark_stopped()
             if state.hourly_cost_usd:

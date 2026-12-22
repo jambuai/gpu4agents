@@ -171,7 +171,7 @@ def test_failed_setup_cleans_up_partially_created_resources(engine):
 def test_an_interrupted_setup_does_not_leave_the_machine_billing(engine, monkeypatch):
     """Caught live: Ctrl-C during the image pull left the instance booting."""
 
-    def interrupted(state=None):
+    def interrupted(state=None, fresh_boot=False):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(engine, "ensure_ready", interrupted)
@@ -1637,3 +1637,363 @@ def test_sync_watchdog_policy_tolerates_a_nondict_state(write_config, monkeypatc
     result = engine.sync_watchdog_policy(state)
 
     assert result["reachable"] is False and result["changed"] == {}
+
+
+# -- gpu eta: non-blocking boot progress -------------------------------------
+
+
+class _SilentWatchdog:
+    """A watchdog endpoint that does not answer yet (box up, server not up)."""
+
+    def ping(self):
+        return False
+
+    def try_state(self):
+        return None
+
+    def fetch_status(self):
+        return None
+
+    def events(self, limit=100):
+        return []
+
+
+class _FetchingWatchdog(_SilentWatchdog):
+    """Reachable watchdog whose weight fetch is in flight."""
+
+    def try_state(self):
+        return {"starting": True, "runtime_alive": True, "terminated": False}
+
+    def fetch_status(self):
+        return {"state": "fetching", "bytes_total": 1}
+
+
+def _probe(monkeypatch, ok: bool):
+    monkeypatch.setattr(
+        "gpu4agents.core.engine.health_probe", lambda _url, timeout=3.0: (ok, "stub")
+    )
+
+
+def _set_endpoint(engine, url="http://gpu.test:8000"):
+    with engine.store.process_lock():
+        s = engine.store.load()
+        s.endpoint = url
+        engine.store.save(s)
+
+
+def test_eta_reports_none_without_an_instance(engine):
+    out = engine.eta()
+    assert out["phase"] == "none"
+    assert out["ready"] is False and out["failed"] is False
+    assert out["instance_id"] is None and out["eta_s"] is None
+    assert out["next"] and "gpu setup" in out["next"]
+
+
+def test_eta_reports_ready_only_when_the_health_probe_passes(engine, monkeypatch):
+    state = engine.setup(wait=False)
+    _set_endpoint(engine)
+    watchdog = _RecordingWatchdog(engine.policy_config(state.hourly_cost_usd).to_dict())
+    monkeypatch.setattr(engine, "beacon", lambda _s: watchdog)
+
+    # The launcher is up (watchdog says runtime_alive) but the server is not
+    # answering yet: that is loading, NOT ready.
+    _probe(monkeypatch, False)
+    loading = engine.eta()
+    assert loading["ready"] is False and loading["phase"] in ("loading_model", "downloading_weights")
+
+    # The server answers its health URL: ready.
+    _probe(monkeypatch, True)
+    out = engine.eta()
+    assert out["phase"] == "ready"
+    assert out["ready"] is True and out["failed"] is False
+    assert out["eta_s"] is None and out["elapsed_s"] is None and out["progress"] == 1.0
+
+
+def test_eta_reports_ready_with_the_watchdog_disabled(engine, monkeypatch):
+    """No watchdog at all: readiness still comes from the health probe."""
+    engine.setup(wait=False)
+    _set_endpoint(engine)
+    monkeypatch.setattr(engine, "beacon", lambda _s: None)
+    _probe(monkeypatch, True)
+
+    out = engine.eta()
+    assert out["phase"] == "ready" and out["ready"] is True
+
+
+def test_eta_reports_downloading_when_the_fetch_is_in_flight(engine, monkeypatch):
+    engine.setup(wait=False)
+    _set_endpoint(engine)
+    monkeypatch.setattr(engine, "beacon", lambda _s: _FetchingWatchdog())
+    _probe(monkeypatch, False)
+
+    out = engine.eta()
+    assert out["phase"] == "downloading_weights"
+    assert out["ready"] is False and out["failed"] is False
+
+
+def test_eta_estimates_the_total_from_history_for_this_model(engine, monkeypatch):
+    state = engine.setup(wait=False)
+    _set_endpoint(engine)
+    engine._boot_history().record(400.0, gpu="H200", model=engine.config.model.id, kind="cold")
+    engine._boot_history().record(9.0, gpu="H200", model="some/other-model", kind="restart")
+    engine.provider.instances[state.instance_id].state = InstanceState.READY
+    monkeypatch.setattr(engine, "beacon", lambda _s: _SilentWatchdog())
+    _probe(monkeypatch, False)
+
+    out = engine.eta()
+
+    assert out["phase"] == "booting"
+    assert out["estimated_total_s"] == 400.0  # the other model's 9s is excluded
+    assert out["eta_s"] is not None and 0.0 < out["eta_s"] <= 400.0
+    assert 0.0 <= out["progress"] < 1.0
+
+
+def test_eta_reports_a_failed_boot_with_a_reason(engine, monkeypatch):
+    engine.setup(wait=False)
+    _set_endpoint(engine)
+    monkeypatch.setattr(engine, "beacon", lambda _s: _DeadRuntimeWatchdog())
+    _probe(monkeypatch, False)
+
+    out = engine.eta()
+
+    assert out["phase"] == "failed"
+    assert out["failed"] is True and out["ready"] is False
+    assert out["eta_s"] is None and out["elapsed_s"] is None
+    assert "model server process exited" in out["reason"]
+
+
+def test_eta_surfaces_a_cleaned_up_setup_failure(engine):
+    """A setup that failed and destroyed its instance leaves a reason, not a
+    bare 'no machine' that invites a blind re-rent."""
+    with engine.store.process_lock():
+        s = engine.store.load()
+        s.last_setup_error = "every host failed to boot"
+        engine.store.save(s)
+
+    out = engine.eta()
+    assert out["phase"] == "failed" and out["failed"] is True
+    assert "every host failed" in out["reason"]
+
+
+def test_eta_reports_a_stopped_machine_as_stopped_even_if_the_old_ip_answers(engine, monkeypatch):
+    # A stopped machine keeps its old endpoint; that ip:port may now serve
+    # another tenant and return 200. eta must NOT probe it and call it ready.
+    state = engine.setup(wait=False)
+    _set_endpoint(engine)
+    engine.provider.instances[state.instance_id].state = InstanceState.STOPPED
+    monkeypatch.setattr(engine, "beacon", lambda _s: _SilentWatchdog())
+    _probe(monkeypatch, True)  # the stale address answers - must be ignored
+
+    out = engine.eta()
+    assert out["phase"] == "stopped"
+    assert out["ready"] is False and out["failed"] is False
+    assert out["elapsed_s"] is None  # no stale created_at age for an off-ladder phase
+    assert out["next"] and "gpu setup" in out["next"]
+
+
+def test_a_fresh_setup_clears_a_prior_setup_failure(engine):
+    with engine.store.process_lock():
+        s = engine.store.load()
+        s.last_setup_error = "an old failure from before"
+        engine.store.save(s)
+
+    engine.setup(wait=False)  # a new provision supersedes the old failure
+
+    assert engine.store.load().last_setup_error is None
+
+
+def test_setup_persists_the_cleared_failure_even_when_it_then_raises(write_config):
+    config = write_config()
+    engine = make_engine(config)
+    engine.setup(wait=False)
+    with engine.store.process_lock():
+        s = engine.store.load()
+        s.last_setup_error = "an old failure from before"
+        engine.store.save(s)
+
+    changed = write_config(model={"id": "org/some-other-model"})
+    other = make_engine(changed)
+    other.provider.instances = engine.provider.instances
+    with pytest.raises(ConfigError):  # fingerprint mismatch, raised after the clear
+        other.setup(wait=False)
+
+    # The clear must have been persisted before the raise, so eta does not keep
+    # reporting a failure the user has moved past.
+    assert other.store.load().last_setup_error is None
+
+
+def test_destroy_clears_a_stale_setup_failure_when_nothing_is_provisioned(engine):
+    with engine.store.process_lock():
+        s = engine.store.load()
+        s.last_setup_error = "a setup that failed and was cleaned up"
+        engine.store.save(s)
+
+    result = engine.destroy()
+
+    assert result["changed"] is False
+    assert engine.store.load().last_setup_error is None
+
+
+def test_no_wait_is_refused_for_a_client_deployed_runtime(write_config):
+    # An hf/custom primary (and any secondary service) is deployed during setup,
+    # not by a launcher on the box, so --no-wait would leave it idle and billing.
+    engine = make_engine(write_config(runtime={"engine": "hf"}))
+    with pytest.raises(ConfigError) as exc:
+        engine.setup(wait=False)
+    assert "--no-wait" in str(exc.value)
+    assert engine.provider.counter == 0  # refused before anything was rented
+
+
+def test_a_restart_clears_the_stale_endpoint_before_waiting(write_config, monkeypatch):
+    """During a restart the saved state must not keep the old endpoint, or a
+    concurrent `gpu eta` probes a dead/reassigned address."""
+    engine, _, _ = _booting(write_config, monkeypatch)
+    state = engine.setup()  # cold boot to ready
+    endpoints = []
+    real_wait_running = engine._wait_running
+
+    def _spy(s, *a, **k):
+        endpoints.append(s.endpoint)  # what a concurrent eta would see now
+        return real_wait_running(s, *a, **k)
+
+    monkeypatch.setattr(engine, "_wait_running", _spy)
+    engine.provider.instances[state.instance_id].state = InstanceState.STOPPED
+
+    engine.setup()  # restart
+
+    assert endpoints and endpoints[-1] is None, "the stale endpoint was cleared before the wait"
+
+
+def test_eta_reports_ready_for_a_healthy_services_machine_after_reconcile(write_config, monkeypatch):
+    # Regression: `eta` reconciles first, and derive_state turns a running
+    # machine into IDLE (or BUSY with workloads). A services machine is ready on
+    # its saved serving state, so readiness must not demand the literal "ready"
+    # string, or `gpu wait` hangs forever on every services machine.
+    plain = make_engine(write_config())
+    plain.setup(wait=False)
+    with plain.store.process_lock():  # a finished boot: serving, startup grace over
+        s = plain.store.load()
+        s.endpoint = "http://gpu.test:8000"
+        s.starting = False
+        s.state = InstanceState.READY.value
+        s.boot_started_at = None  # ensure_ready finished and cleared it
+        plain.store.save(s)
+
+    svc = make_engine(write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC]))
+    svc.provider.instances = plain.provider.instances  # same machine, services config
+    monkeypatch.setattr(svc, "beacon", lambda _s: _SilentWatchdog())
+    _probe(monkeypatch, True)
+
+    out = svc.eta()
+    assert out["state"] != "starting" and out["state"] != "ready", (
+        "reconcile should have demoted the running machine to a serving state (idle/busy)"
+    )
+    assert out["ready"] is True and out["phase"] == "ready"
+
+
+def test_eta_withholds_ready_when_a_services_boot_never_finished(write_config, monkeypatch):
+    # The watchdog clears `starting` when the primary answers, even if a
+    # secondary never came up. A boot still in progress (boot_started_at set)
+    # must not read ready just because the primary probes healthy.
+    plain = make_engine(write_config())
+    plain.setup(wait=False)
+    with plain.store.process_lock():
+        s = plain.store.load()
+        s.endpoint = "http://gpu.test:8000"
+        s.starting = False  # primary answered, watchdog cleared it
+        s.state = InstanceState.READY.value
+        s.boot_started_at = 1.0  # but ensure_ready never finished (secondary failed)
+        plain.store.save(s)
+
+    svc = make_engine(write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC]))
+    svc.provider.instances = plain.provider.instances
+    monkeypatch.setattr(svc, "beacon", lambda _s: _SilentWatchdog())
+    _probe(monkeypatch, True)
+
+    out = svc.eta()
+    assert out["ready"] is False, "a services machine whose boot never finished is not ready"
+
+
+def test_no_wait_recreate_refuses_before_destroying_the_old_machine(write_config):
+    # The --no-wait guard must fire before the recreate terminate, or the user
+    # loses a running machine and then gets a ConfigError.
+    plain = make_engine(write_config())
+    first = plain.setup(wait=False)
+
+    svc = make_engine(write_config(runtime={"gpu_memory_utilization": 0.7}, services=[_HF_SVC]))
+    svc.provider.instances = plain.provider.instances
+    with pytest.raises(ConfigError) as exc:
+        svc.setup(recreate=True, wait=False)
+    assert "--no-wait" in str(exc.value)
+    assert ("destroy", first.instance_id) not in svc.provider.calls
+    assert first.instance_id in svc.provider.instances, "the old machine was destroyed before the refusal"
+
+
+def test_wake_for_outputs_restores_stopped_when_the_restart_fails(write_config, monkeypatch):
+    # A failed wake must leave the state STOPPED, not a phantom STARTING that a
+    # later idle check reads as a running machine and destroys with its results.
+    engine = make_engine(write_config())
+    engine.setup(wait=False)
+    engine.stop()
+
+    def _boom(_instance):
+        raise ProviderError("start failed")
+
+    monkeypatch.setattr(engine.provider, "start", _boom)
+    with pytest.raises(ProviderError):
+        engine._wake_for_outputs(engine.store.load())
+
+    saved = engine.store.load()
+    assert saved.state == InstanceState.STOPPED.value
+    assert saved.boot_started_at is None and saved.boot_kind is None
+
+
+def test_a_failed_restart_restores_the_stopped_state(write_config, monkeypatch):
+    engine = make_engine(write_config())
+    state = engine.setup(wait=False)
+    engine.stop()
+    engine.provider.instances[state.instance_id].state = InstanceState.STOPPED
+
+    def _boom(_instance):
+        raise ProviderError("start failed")
+
+    monkeypatch.setattr(engine.provider, "start", _boom)
+    with pytest.raises(ProviderError):
+        engine.ensure_ready()
+
+    saved = engine.store.load()
+    assert saved.state == InstanceState.STOPPED.value
+    assert saved.starting is False and saved.boot_started_at is None
+
+
+def test_eta_reads_the_last_state_while_a_setup_holds_the_lock(engine, monkeypatch):
+    """The point of `gpu eta` is to poll during a setup; it must not deadlock or
+    crash on the process lock that setup holds, like `gpu status` does not."""
+    from gpu4agents.core.errors import LockBusy
+
+    state = engine.setup(wait=False)
+    _set_endpoint(engine)
+    watchdog = _RecordingWatchdog(engine.policy_config(state.hourly_cost_usd).to_dict())
+    monkeypatch.setattr(engine, "beacon", lambda _s: watchdog)
+    _probe(monkeypatch, True)
+
+    def _busy(*_a, **_k):
+        raise LockBusy("a setup holds the lock")
+
+    monkeypatch.setattr(engine.store, "process_lock", _busy)
+
+    out = engine.eta()  # the watchdog and probe need no lock
+    assert out["phase"] == "ready" and out["ready"] is True
+
+
+def test_a_real_boot_is_recorded_once_for_the_eta_history(write_config, monkeypatch):
+    import json
+
+    engine, _, _ = _booting(write_config, monkeypatch)
+    engine.setup()  # a real first boot, through to ready
+    history = engine.store.dir / "boot_history.json"
+    assert history.is_file()
+    assert len(json.loads(history.read_text())) == 1, "the boot was recorded once"
+
+    engine.setup()  # reuse of an already-serving machine: not a boot
+    assert len(json.loads(history.read_text())) == 1, "a no-op reuse records nothing"

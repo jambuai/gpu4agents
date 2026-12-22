@@ -261,3 +261,110 @@ def _event_style(event: str) -> str:
     if "ready" in event or "created" in event:
         return "green"
     return "white"
+
+
+# -- gpu eta / gpu wait: non-blocking boot progress --------------------------
+
+
+def _render_eta(payload: dict) -> None:
+    phase = payload.get("phase", "unknown")
+    nxt = payload.get("next")
+    if payload.get("ready"):
+        console.print(Text(f"ready: {phase}", style="green"))
+    elif payload.get("failed"):
+        console.print(Text(f"failed: {payload.get('reason')}", style="bold red"))
+    elif payload.get("eta_s") is None:
+        # Off the ladder but not ready or failed (stopped, none): no countdown.
+        console.print(Text(phase, style="yellow"))
+    else:
+        pct = int(round((payload.get("progress") or 0.0) * 100))
+        left = f"~{format_duration(payload['eta_s'])} left"
+        elapsed, total = payload.get("elapsed_s"), payload.get("estimated_total_s")
+        tail = (
+            f" [dim]elapsed {format_duration(elapsed)} of ~{format_duration(total)}[/dim]"
+            if elapsed is not None and total is not None
+            else ""
+        )
+        console.print(f"{phase} ({pct}%, {left}){tail}")
+    if nxt:
+        console.print(f"[dim]next: {nxt}[/dim]")
+
+
+def eta_command(ctx: typer.Context) -> None:
+    """Report the boot phase and an estimate of the time left, without waiting."""
+    context = get_context(ctx)
+    try:
+        payload = context.engine().eta()
+    except JambuError as exc:
+        handle(exc)
+        return
+    if context.json:
+        print_json(payload)
+        return
+    _render_eta(payload)
+
+
+def wait_command(
+    ctx: typer.Context,
+    ready: bool = typer.Option(
+        False, "--ready", help="Wait until the model server answers (the default and only mode)."
+    ),
+    timeout: float = typer.Option(
+        900.0, "--timeout", help="Give up after this many seconds and exit 3."
+    ),
+    interval: float = typer.Option(
+        5.0, "--interval", help="Seconds between checks."
+    ),
+) -> None:
+    """Block until the machine is ready (exit 0), the boot fails (exit 1), or
+    the timeout passes (exit 3). Polls `gpu eta`, so it never holds a setup open."""
+    context = get_context(ctx)
+    try:
+        engine = context.engine()
+    except JambuError as exc:
+        handle(exc)
+        return
+    start = time.time()
+    while True:
+        try:
+            payload = engine.eta()
+        except JambuError as exc:
+            handle(exc)
+            return
+        phase = payload.get("phase")
+        if payload.get("ready"):
+            if context.json:
+                print_json(payload)
+            else:
+                _render_eta(payload)
+            return
+        if payload.get("failed"):
+            if context.json:
+                print_json(payload)
+            else:
+                _render_eta(payload)
+            raise typer.Exit(1)
+        if phase in ("none", "stopped"):
+            # Nothing is booting, and nothing starts on its own: do not hang.
+            if context.json:
+                print_json(payload)
+            else:
+                lead = "no machine to wait for" if phase == "none" else "the machine is stopped"
+                console.print(
+                    Text(f"{lead}; {payload.get('next') or 'run `gpu setup`.'}", style="yellow")
+                )
+            raise typer.Exit(3)
+        remaining = timeout - (time.time() - start)
+        if remaining <= 0:
+            if context.json:
+                print_json(payload)
+            else:
+                console.print(
+                    Text(
+                        f"timed out after {format_duration(timeout)} still in {phase}; the "
+                        "machine may still come up - check `gpu eta` or `gpu status`.",
+                        style="yellow",
+                    )
+                )
+            raise typer.Exit(3)
+        time.sleep(max(1.0, min(interval, remaining)))
