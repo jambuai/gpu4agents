@@ -2,7 +2,7 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.33.0] - 2026-12-22
 
 ### Added
 - **`gpu recommend --write` applies the sizing it computes to gpu.yaml in one step.** Until now a recommendation was something to read and copy by hand. `--write` sets the runtime section — context length, `max_num_seqs` for a hybrid, MTP speculative decoding when the model ships the weights, and FP8 when the recommendation needed it to clear the throughput floor — and keeps a `.bak` backup. It is the explicit opt-in: setup never quietly turns on FP8 (which trades accuracy for speed), but MTP, a win with no quality cost when the model has the weights, is written automatically. Every other key in the file, including the sections other Jambu Lab tools own, is preserved as data.
