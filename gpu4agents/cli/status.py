@@ -278,7 +278,7 @@ def _render_eta(payload: dict) -> None:
         console.print(Text(phase, style="yellow"))
     else:
         pct = int(round((payload.get("progress") or 0.0) * 100))
-        left = f"~{format_duration(payload['eta_s'])} left"
+        left = "over estimate" if payload.get("overdue") else f"~{format_duration(payload['eta_s'])} left"
         elapsed, total = payload.get("elapsed_s"), payload.get("estimated_total_s")
         tail = (
             f" [dim]elapsed {format_duration(elapsed)} of ~{format_duration(total)}[/dim]"

@@ -397,7 +397,13 @@ def _print_connection(context, engine, state) -> None:
             f"  routes    {routes}\n"
             "  api key   [dim]gpu env[/dim]"
         )
-    if context.config().gateway.adapter.startswith("anthropic"):
+    if not state.endpoint:
+        # --no-wait: the machine is still coming up, so point at the watch, not
+        # at work the machine cannot do yet.
+        console.print(
+            "\nnext: gpu wait --ready   (or `gpu eta` to watch); then gpu claude / gpu run"
+        )
+    elif context.config().gateway.adapter.startswith("anthropic"):
         console.print("\nnext: gpu claude   (Claude Code on this model; gpu destroy when you are done)")
     else:
         console.print("\nnext: gpu run python your_experiment.py")

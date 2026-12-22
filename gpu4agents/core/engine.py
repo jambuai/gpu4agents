@@ -109,10 +109,20 @@ DEFAULT_RESTART_ESTIMATE_S = 60.0
 HEALTH_PROBE_S = 3.0
 # The next action to offer for each boot phase, so `gpu eta`/`gpu wait` never
 # show a problem without the command that resolves it.
+# A boot that runs past this multiple of its estimate is very likely stuck on a
+# slow host (a slow image pull is the usual cause); `gpu eta` says so and points
+# at the way out rather than claiming "99%" forever.
+STALLED_FACTOR = 2.0
+_ETA_STALLED_NEXT = (
+    "this boot has run past about twice its estimate - a slow host is likely. "
+    "`gpu destroy` then `gpu setup` tries another offer."
+)
 _ETA_NEXT = {
     "none": "run `gpu setup` to provision a machine.",
-    "provisioning": "wait; `gpu logs --source provider` shows provider progress.",
-    "booting": "wait; `gpu logs --source onstart` shows the image pull.",
+    # Before the watchdog answers there is no container and no onstart log yet,
+    # so `gpu logs` errors; point at the non-blocking watch instead.
+    "provisioning": "wait; `gpu eta` tracks it, or `gpu wait --ready` blocks until ready.",
+    "booting": "wait; `gpu eta` tracks it, or `gpu wait --ready` blocks until ready.",
     "downloading_weights": "wait; `gpu logs --source onstart` shows the download.",
     "loading_model": "wait; `gpu logs --source runtime` shows the model load.",
     "ready": (
@@ -1690,6 +1700,8 @@ class Engine:
             phase, ready, failed = "failed", False, True
 
         on_ladder = phase in boot.PHASES and not ready
+        overdue = False
+        next_hint = _ETA_NEXT.get(phase)
         if on_ladder:
             start = state.boot_started_at or state.running_since or state.created_at
             elapsed = max(0.0, time.time() - start) if start else 0.0
@@ -1698,6 +1710,11 @@ class Engine:
             estimate = self._boot_history().estimate(model=self.config.model.id, kind=kind) or default
             eta_s = max(0.0, estimate - elapsed)
             progress = round(min(0.99, elapsed / estimate), 2) if estimate else 0.0
+            # Past the estimate the ETA is spent; say so rather than sit at
+            # "99%, 0s left" forever, and past ~2x point at the way out.
+            overdue = bool(estimate and elapsed > estimate)
+            if estimate and elapsed > STALLED_FACTOR * estimate:
+                next_hint = _ETA_STALLED_NEXT
         else:
             # Ready, failed, stopped or none: a boot clock and an ETA are
             # meaningless, and a stale created_at age must not show as "elapsed".
@@ -1734,7 +1751,8 @@ class Engine:
             "ready": ready,
             "failed": failed,
             "reason": reason,
-            "next": _ETA_NEXT.get(phase),
+            "next": next_hint,
+            "overdue": overdue,
             "elapsed_s": None if elapsed is None else round(elapsed, 1),
             "estimated_total_s": None if estimate is None else round(estimate, 1),
             "eta_s": None if eta_s is None else round(eta_s, 1),
