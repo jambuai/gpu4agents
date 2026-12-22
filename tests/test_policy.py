@@ -276,3 +276,34 @@ def test_a_lock_does_not_override_the_deadline():
                       locked=True, locked_until=2000)
     d = p.evaluate(snap, cfg)
     assert d.terminates and d.reason == "deadline"
+
+
+# -- policy sync diff (feedback: changes to gpu.yaml must reach a live machine) --
+
+
+def test_diff_policy_reports_only_the_changed_syncable_fields():
+    local = {"max_session_cost_usd": 10.0, "idle_timeout_s": 900.0, "auto_stop": True}
+    remote = {"max_session_cost_usd": 5.0, "idle_timeout_s": 900.0, "auto_stop": True}
+    assert p.diff_policy(local, remote) == {
+        "max_session_cost_usd": {"old": 5.0, "new": 10.0}
+    }
+
+
+def test_diff_policy_is_empty_when_nothing_changed():
+    same = {f: 1 for f in p.SYNCABLE_POLICY_FIELDS}
+    assert p.diff_policy(same, dict(same)) == {}
+
+
+def test_diff_policy_ignores_environment_derived_fields():
+    # stop_supported comes from the provider, not gpu.yaml: never pushed.
+    local = {"stop_supported": False, "max_session_cost_usd": 5.0}
+    remote = {"stop_supported": True, "max_session_cost_usd": 5.0}
+    assert p.diff_policy(local, remote) == {}
+
+
+def test_diff_policy_treats_a_missing_remote_field_as_a_change():
+    local = {"stopped_ttl_s": 3600.0}
+    remote = {}
+    assert p.diff_policy(local, remote) == {
+        "stopped_ttl_s": {"old": None, "new": 3600.0}
+    }

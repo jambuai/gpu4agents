@@ -457,3 +457,13 @@ def test_plugin_manifests_carry_the_package_version():
         assert data["version"] == __version__, manifest
     market = json.loads((root / ".claude-plugin" / "marketplace.json").read_text())
     assert [p["name"] for p in market["plugins"]] == ["gpu4agents"]
+
+
+def test_policy_sync_tool_is_a_noop_without_an_instance(tmp_path, monkeypatch):
+    monkeypatch.setenv("VAST_API_KEY", "x")
+    server = Server(project=tmp_path)
+    _call(server, "gpu_init", model="org/m")
+    error, payload = _call(server, "gpu_policy_sync")
+    assert not error, payload
+    assert payload["changed"] == {}
+    assert payload["reachable"] is False

@@ -102,13 +102,18 @@ class WatchdogClient:
         return [str(line) for line in data.get("lines") or []]
 
     def identify(
-        self, instance_id: str, hourly_cost_usd: Optional[float] = None
+        self,
+        instance_id: str,
+        hourly_cost_usd: Optional[float] = None,
+        policy: Optional[dict] = None,
     ) -> Optional[dict]:
-        return self.try_request(
-            "POST",
-            "/identify",
-            {"instance_id": instance_id, "hourly_cost_usd": hourly_cost_usd},
-        )
+        body: dict[str, Any] = {
+            "instance_id": instance_id,
+            "hourly_cost_usd": hourly_cost_usd,
+        }
+        if policy:
+            body["policy"] = dict(policy)
+        return self.try_request("POST", "/identify", body)
 
     def activity(self) -> Optional[dict]:
         return self.try_request("POST", "/activity")

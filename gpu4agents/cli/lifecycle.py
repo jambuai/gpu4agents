@@ -11,6 +11,37 @@ from ..core.state import to_iso
 from ._common import console, get_context, handle, print_json
 
 
+policy_app = typer.Typer(
+    help="Lifecycle/budget policy of the running machine.", no_args_is_help=True
+)
+
+
+@policy_app.command("sync")
+def policy_sync_command(ctx: typer.Context) -> None:
+    """Push gpu.yaml lifecycle/budget edits (cap, idle, lifetime) to the live watchdog.
+
+    The watchdog enforces these on its own; editing gpu.yaml while a machine
+    runs otherwise leaves it on the old values until the next recreate.
+    """
+    context = get_context(ctx)
+    try:
+        result = context.engine().policy_sync()
+    except JambuError as exc:
+        handle(exc)
+        return
+    if context.json:
+        print_json(result)
+        return
+    changed = result.get("changed") or {}
+    if not result.get("reachable"):
+        console.print(Text("watchdog not reachable; nothing synced", style="yellow"))
+    elif not changed:
+        console.print(Text("policy already in sync", style="green"))
+    else:
+        for field, change in changed.items():
+            console.print(f"~ {field}: {change['old']} -> {change['new']}")
+
+
 def lock_command(
     ctx: typer.Context,
     duration: str = typer.Option(
