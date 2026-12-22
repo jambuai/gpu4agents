@@ -55,7 +55,8 @@ if "log_event" not in globals():  # pragma: no cover - only outside the watchdog
         EXT_ROUTES = {}
 
         def log_event(event, **fields):
-            print(json.dumps(dict(fields, event=event)), flush=True)
+            if os.environ.get("JAMBU_WATCHDOG_NO_STDOUT") != "1":
+                print(json.dumps(dict(fields, event=event)), flush=True)
 
 
 FETCH_MARKER = os.environ.get("JAMBU_FETCH_MARKER", "/workspace/.jambu-fetch")
