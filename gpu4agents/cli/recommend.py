@@ -19,6 +19,8 @@ from ..core.agentic_sizing import agentic_vram_gb, kv_cache_gb
 from ..core.credentials import CredentialResolver
 from ..core.errors import ConfigError, JambuError
 from ..core.model_inspect import _BYTES_PER_DTYPE, inspect_model
+from ..core.throughput import estimate_decode_tok_s
+from ..providers.gpus import memory_bandwidth_gbps
 from ._common import console, get_context, handle, print_json
 
 # Approximate bytes per parameter of common GGUF quants (bits-per-weight / 8).
@@ -66,15 +68,24 @@ _SIZING_DEFAULTS = {
 }
 
 
+def _total_params(inspection, params_billions: Optional[float]) -> Optional[int]:
+    """Parameter count to size from: --params-billions, else the inspected
+    total, else the GGUF total from the HF API. The one source both the VRAM
+    and the throughput math read, so they never disagree."""
+    if params_billions:
+        return int(params_billions * 1e9)
+    if getattr(inspection, "total_params", None):
+        return inspection.total_params
+    gguf = ((getattr(inspection, "hf_api", None) or {}).get("gguf") or {}).get("total")
+    return int(gguf) if gguf else None
+
+
 def size_vram(
     inspection, context: int, agents: int, quant: Optional[str],
     params_billions: Optional[float] = None,
 ) -> tuple[int, float]:
     """(vram_needed_gb, weight_gb). Raises ConfigError when it cannot be sized."""
-    total = int(params_billions * 1e9) if params_billions else inspection.total_params
-    if not total:
-        gguf = ((getattr(inspection, "hf_api", None) or {}).get("gguf") or {}).get("total")
-        total = int(gguf) if gguf else None
+    total = _total_params(inspection, params_billions)
     bpp = quant_bytes_per_param(quant)
     if bpp is None:
         bpp = inspection.bytes_per_param
@@ -99,11 +110,26 @@ def size_vram(
     return needed, weight_gb
 
 
-def _offer_row(o: dict[str, Any]) -> dict[str, Any]:
+def _offer_row(o: dict[str, Any], est_tok_s: Optional[int] = None) -> dict[str, Any]:
     return {
         "id": o["id"], "gpu": o["gpu"], "vram_gb": o["vram_gb"],
         "hourly_cost_usd": o["hourly_cost_usd"], "region": o.get("region"),
+        "est_tok_s": est_tok_s,
     }
+
+
+def _tok_s_estimator(active_params_b: Optional[float], bytes_per_param: Optional[float]):
+    """A function offer -> estimated single-stream decode tok/s (int), or None
+    when the model's active size, its dtype, or the card's bandwidth is unknown.
+    """
+    def estimate(offer: dict[str, Any]) -> Optional[int]:
+        if not active_params_b or not bytes_per_param:
+            return None
+        bw = memory_bandwidth_gbps(offer.get("gpu") or "")
+        if not bw:
+            return None
+        return round(estimate_decode_tok_s(active_params_b, bytes_per_param, bw))
+    return estimate
 
 
 def build_recommendation(
@@ -117,10 +143,23 @@ def build_recommendation(
     budget: Optional[float],
     engine: Optional[str] = None,
     params_billions: Optional[float] = None,
+    min_throughput: Optional[float] = None,
+    active_params_billions: Optional[float] = None,
 ) -> dict[str, Any]:
-    """Size the VRAM and choose the cheapest fitting offer within ``budget``."""
+    """Size the VRAM and choose the cheapest fitting offer within ``budget``.
+
+    When ``min_throughput`` is set, a card must also clear that estimated
+    single-stream tok/s, so a cheap card that fits but decodes too slowly is
+    skipped. Throughput is estimated from the card's memory bandwidth and the
+    model's *active* params (``active_params_billions`` overrides the inspected
+    estimate, which matters for a mixture-of-experts model).
+    """
     if engine is not None and engine not in _ENGINES:
         raise ConfigError(f"--engine must be one of: {', '.join(_ENGINES)}")
+    if min_throughput is not None and min_throughput <= 0:
+        raise ConfigError("--min-throughput must be > 0")
+    if active_params_billions is not None and active_params_billions <= 0:
+        raise ConfigError("--active-params-billions must be > 0")
     engine = engine or ("llama" if _is_gguf_quant(quant) else "vllm")
     needed, weight_gb = size_vram(inspection, context, agents, quant, params_billions)
     kv_gb = kv_cache_gb(
@@ -128,8 +167,39 @@ def build_recommendation(
         context, agents,
     )
 
+    # Active params (billions) and served dtype drive the throughput estimate.
+    # The total comes from the same source as the VRAM math (so --params-billions
+    # feeds both), scaled by the MoE active fraction; an explicit count wins.
+    if active_params_billions:
+        active_b: Optional[float] = active_params_billions
+    else:
+        total = _total_params(inspection, params_billions)
+        frac = getattr(inspection, "active_fraction", 1.0)
+        active_b = total * frac / 1e9 if total else None
+    bpp = quant_bytes_per_param(quant) or getattr(inspection, "bytes_per_param", None)
+    estimate = _tok_s_estimator(active_b, bpp)
+
+    # A floor is meaningless if no card can be estimated at all: refuse rather
+    # than silently ignore it.
+    if min_throughput is not None and (active_b is None or bpp is None):
+        raise ConfigError(
+            f"--min-throughput needs a throughput estimate, but '{getattr(inspection, 'repo_id', model)}' "
+            "has no active-param count or no known dtype. Pass --active-params-billions "
+            "(and --quant for a GGUF) so tok/s can be estimated."
+        )
+
     fitting = [o for o in offers if o["vram_gb"] >= needed]
-    affordable = [o for o in fitting if budget is None or o["hourly_cost_usd"] <= budget]
+    # With a floor, a card must have a KNOWN estimate that clears it. A card
+    # whose bandwidth is unknown is not treated as passing: that would hand back
+    # a card that may be far too slow.
+    if min_throughput is None:
+        fast_enough = list(fitting)
+    else:
+        fast_enough = [
+            o for o in fitting
+            if (est := estimate(o)) is not None and est >= min_throughput
+        ]
+    affordable = [o for o in fast_enough if budget is None or o["hourly_cost_usd"] <= budget]
     best = min(affordable, key=lambda o: o["hourly_cost_usd"]) if affordable else None
 
     out: dict[str, Any] = {
@@ -138,8 +208,12 @@ def build_recommendation(
         "weights_gb": round(weight_gb, 2),
         "kv_cache_gb": round(kv_gb, 2),
         "vram_needed_gb": needed,
+        "active_params_b": round(active_b, 2) if active_b else None,
+        "min_throughput": min_throughput,
+        "est_tok_s": estimate(best) if best else None,
+        "est_tok_s_basis": "single_stream",
         "fits": best is not None,
-        "offer": _offer_row(best) if best else None,
+        "offer": _offer_row(best, estimate(best)) if best else None,
         "reason": "",
         "suggestions": [],
         "nearest_offer": None,
@@ -148,21 +222,50 @@ def build_recommendation(
         return out
 
     cap = f"US${budget:g}/h" if budget is not None else "o teto"
-    if fitting:  # exists, but over budget
-        cheapest = min(fitting, key=lambda o: o["hourly_cost_usd"])
-        out["nearest_offer"] = _offer_row(cheapest)
-        out["reason"] = (
-            f"nenhuma oferta <= {cap} atende {needed} GB; a mais barata que atende "
-            f"custa US${cheapest['hourly_cost_usd']:g}/h"
-        )
-    else:
+    # Three ways to miss, each with a next step the user can act on:
+    if not fitting:
         out["reason"] = (
             f"nenhuma oferta {'<= ' + cap + ' ' if budget is not None else ''}atende {needed} GB"
         )
+        out["suggestions"] = _suggestions(
+            inspection, weight_gb, context, agents, offers, budget, fitting)
+    elif min_throughput is not None and not fast_enough:
+        # Fits, but nothing (at any price) clears the speed floor.
+        fastest = max(fitting, key=lambda o: (estimate(o) or -1))
+        fastest_tok = estimate(fastest)
+        out["nearest_offer"] = _offer_row(fastest, fastest_tok)
+        tok_txt = f"{fastest_tok} tok/s" if fastest_tok is not None else "tok/s desconhecido"
+        out["reason"] = (
+            f"nenhuma oferta estima >= {min_throughput:g} tok/s; a mais rapida que atende "
+            f"{needed} GB e {fastest['gpu']} a US${fastest['hourly_cost_usd']:g}/h ({tok_txt}, "
+            f"oferta {fastest['id']})"
+        )
+        out["suggestions"] = _throughput_suggestions(quant, fastest_tok)
+    else:
+        # Fast enough exists (or no floor), but every such card is over budget.
+        cheapest = min(fast_enough, key=lambda o: o["hourly_cost_usd"])
+        out["nearest_offer"] = _offer_row(cheapest, estimate(cheapest))
+        floor_txt = f" a >= {min_throughput:g} tok/s" if min_throughput is not None else ""
+        out["reason"] = (
+            f"nenhuma oferta <= {cap} atende {needed} GB{floor_txt}; a mais barata que "
+            f"atende e {cheapest['gpu']} a US${cheapest['hourly_cost_usd']:g}/h "
+            f"(oferta {cheapest['id']})"
+        )
+        out["suggestions"] = _suggestions(
+            inspection, weight_gb, context, agents, fast_enough, budget, fast_enough)
+    return out
 
-    out["suggestions"] = _suggestions(
-        inspection, weight_gb, context, agents, offers, budget, fitting
-    )
+
+def _throughput_suggestions(quant: Optional[str], fastest_tok: Optional[int]) -> list[str]:
+    """Advice for a speed miss - reducing context or agents cannot raise
+    single-stream decode, so those VRAM suggestions are left out."""
+    out: list[str] = []
+    if fastest_tok is not None:
+        out.append(f"baixar --min-throughput para <= {fastest_tok} tok/s (a oferta mais rapida que cabe)")
+    if not _is_gguf_quant(quant):
+        out.append("servir em FP8/FP4 (--quant) para mover menos bytes por token e acelerar o decode")
+    out.append("escolher um modelo menor ou, num MoE, um com menos parametros ativos")
+    out.append("alugar uma placa mais rapida (maior largura de banda de memoria), se houver teto")
     return out
 
 
@@ -220,6 +323,17 @@ def recommend_command(
         None, "--params-billions",
         help="Parameter count in billions, for repos without safetensors metadata (GGUF).",
     ),
+    min_throughput: Optional[float] = typer.Option(
+        None, "--min-throughput",
+        help="Skip cards whose estimated single-stream decode is below this tok/s "
+             "(60 is a usable floor for an interactive agent).",
+    ),
+    active_params_billions: Optional[float] = typer.Option(
+        None, "--active-params-billions",
+        help="Active params in billions, for a MoE (e.g. 3 for a 30B-A3B). Uses your "
+             "exact active-param count instead of the estimate (tok/s stays a "
+             "memory-bound ceiling).",
+    ),
     json_flag: bool = typer.Option(False, "--json", help="Machine-readable output on stdout."),
     hf_token_env: str = typer.Option("HF_TOKEN", "--hf-token-env", help="Env var with a HF token."),
 ) -> None:
@@ -253,6 +367,7 @@ def recommend_command(
             insp, model=model, context=context_length, agents=agents, quant=quant,
             offers=rows, budget=float(budget) if budget is not None else None,
             engine=engine_opt, params_billions=params_billions,
+            min_throughput=min_throughput, active_params_billions=active_params_billions,
         )
     except JambuError as exc:
         handle(exc)
@@ -269,11 +384,26 @@ def recommend_command(
         f"  weights {result['weights_gb']} GB + KV cache {result['kv_cache_gb']} GB "
         f"-> {result['vram_needed_gb']} GB VRAM"
     )
+    if result["active_params_b"]:
+        moe = getattr(insp, "is_moe", False)
+        console.print(
+            f"  ~{result['active_params_b']:g}B active params"
+            + (" (MoE estimate, rough, can understate speed up to ~3x - pass "
+               "--active-params-billions for your exact count)"
+               if moe and not active_params_billions else "")
+        )
     if result["fits"]:
         o = result["offer"]
+        tok = f", ~{o['est_tok_s']} tok/s" if o.get("est_tok_s") else ""
         console.print(Text(
-            f"  fits: {o['gpu']} {o['vram_gb']:g} GB at ${o['hourly_cost_usd']:g}/h "
+            f"  fits: {o['gpu']} {o['vram_gb']:g} GB at ${o['hourly_cost_usd']:g}/h{tok} "
             f"(offer {o['id']}, {o['region'] or '-'})", style="green"))
+        if o.get("est_tok_s"):
+            caveat = (f"; with {agents} concurrent agents each stream gets less"
+                      if agents > 1 else "")
+            console.print(
+                f"    ~{o['est_tok_s']} tok/s is a single-stream, memory-bound estimate"
+                f"{caveat}; benchmark to confirm")
     else:
         console.print(Text(f"  no fit: {result['reason']}", style="red"))
         for s in result["suggestions"]:

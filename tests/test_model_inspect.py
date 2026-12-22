@@ -289,6 +289,59 @@ def test_kv_heads_fall_back_to_attention_heads_when_absent():
     assert insp.n_kv_heads == 32  # MHA fallback, no num_key_value_heads
 
 
+def test_dense_model_has_every_param_active():
+    insp = _inspection_with_config(
+        {"num_hidden_layers": 32, "num_attention_heads": 32, "hidden_size": 4096},
+        total_params=7_000_000_000,
+    )
+    assert insp.is_moe is False
+    assert insp.active_params == 7_000_000_000
+
+
+def test_moe_active_params_are_a_fraction_of_the_total():
+    # Qwen3-style: num_experts / num_experts_per_tok in the config. Only a
+    # fraction of the weights move per token, so active < total, and the
+    # estimate is conservative (well above total * k/E) rather than optimistic.
+    insp = _inspection_with_config(
+        {"num_hidden_layers": 48, "num_attention_heads": 32, "hidden_size": 4096,
+         "num_experts": 128, "num_experts_per_tok": 8},
+        total_params=30_000_000_000,
+    )
+    assert insp.is_moe is True
+    frac = insp.active_params / 30_000_000_000
+    assert 8 / 128 < frac < 0.5  # above the bare expert ratio, well below total
+
+
+def test_moe_reads_mixtral_and_deepseek_key_names():
+    mixtral = _inspection_with_config(
+        {"num_local_experts": 8, "num_experts_per_tok": 2}, total_params=47_000_000_000,
+    )
+    deepseek = _inspection_with_config(
+        {"n_routed_experts": 256, "num_experts_per_tok": 8}, total_params=671_000_000_000,
+    )
+    assert mixtral.is_moe is True and mixtral.active_params < 47_000_000_000
+    assert deepseek.is_moe is True and deepseek.active_params < 671_000_000_000
+
+
+def test_active_params_is_none_without_a_total():
+    insp = _inspection_with_config(
+        {"num_experts": 128, "num_experts_per_tok": 8}, total_params=None,
+    )
+    assert insp.active_params is None
+
+
+def test_active_fraction_applies_to_any_total():
+    # The MoE fraction is exposed so a caller can apply it to a param count
+    # that came from --params-billions, not only the inspected total.
+    dense = _inspection_with_config({"num_hidden_layers": 32}, total_params=7_000_000_000)
+    assert dense.active_fraction == 1.0
+    moe = _inspection_with_config(
+        {"num_experts": 128, "num_experts_per_tok": 8}, total_params=30_000_000_000)
+    assert 8 / 128 < moe.active_fraction < 0.5
+    # active_params is just the fraction times the inspected total.
+    assert moe.active_params == round(30_000_000_000 * moe.active_fraction)
+
+
 def test_agentic_min_vram_exceeds_flat_floor_for_long_context():
     insp = _inspection_with_config(
         {"num_hidden_layers": 28, "num_attention_heads": 28,

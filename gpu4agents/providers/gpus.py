@@ -132,3 +132,48 @@ def relative_speed(gpu_name: str) -> Optional[float]:
         if needle in key:
             return _RELATIVE_SPEED[needle]
     return None
+
+
+# Peak memory bandwidth in GB/s, by name-substring. Decode throughput is
+# memory-bound, so this is what sizing by speed reads. Figures are the vendor's
+# published peak. Variant keys (h100pcie, h100nvl) are longer than the base key
+# (h100) and win by the longest-match order below, so a PCIe H100 is not sized
+# as an SXM one. A card with a _RELATIVE_SPEED entry but no bandwidth here is
+# estimated from its relative speed (see memory_bandwidth_gbps). Known gap: the
+# A100 figure is the 80GB one; a 40GB A100 (~1555 GB/s) is sized ~30% too fast.
+_MEMORY_BANDWIDTH_GBPS = {
+    "b300": 8000, "b200": 8000, "gb200": 8000,
+    "h200": 4800, "gh200": 4800,
+    "h100nvl": 3900, "h100sxm": 3350, "h100pcie": 2000, "h100": 3350,
+    "mi300x": 5300,
+    "rtxpro6000": 1792,
+    "rtx5090": 1792, "rtx5080": 960, "rtx5070ti": 896, "rtx5070": 672,
+    "l40s": 864, "l40": 864, "l4": 300,
+    "a100": 2039, "a30": 933,
+    "rtx6000ada": 960, "rtx5000ada": 576, "rtx4000ada": 360,
+    "rtx4090": 1008, "rtx4080": 717,
+    "a6000": 768, "a5000": 768, "a4500": 640, "a4000": 448,
+    "a40": 696, "a10g": 600, "a10": 600, "a16": 200,
+    "rtx3090": 936, "rtx3080": 760, "rtx3070": 448, "rtx3060": 360,
+    "v100": 900, "t4": 320, "p100": 732, "p40": 346, "p4": 192,
+}
+
+# One ordered needle set over both tables, longest first, so a variant key beats
+# its base (h100pcie before h100) and a100 does not shadow a1000.
+_BW_NEEDLES = sorted(set(_RELATIVE_SPEED) | set(_MEMORY_BANDWIDTH_GBPS), key=len, reverse=True)
+
+
+def memory_bandwidth_gbps(gpu_name: str) -> Optional[int]:
+    """Peak memory bandwidth in GB/s for a GPU model, or None if unknown.
+
+    Uses the explicit table, and falls back to the card's relative speed scaled
+    to the RTX 4090's 1008 GB/s for a model that has a speed entry but no
+    bandwidth one, so throughput sizing has a figure for every known card.
+    """
+    key = re.sub(r"[\s_\-]+", "", (gpu_name or "").lower()).replace("nvidia", "").replace("geforce", "")
+    for needle in _BW_NEEDLES:
+        if needle in key:
+            if needle in _MEMORY_BANDWIDTH_GBPS:
+                return _MEMORY_BANDWIDTH_GBPS[needle]
+            return round(_RELATIVE_SPEED[needle] * 1008)
+    return None
