@@ -162,8 +162,12 @@ def build_recommendation(
         raise ConfigError("--active-params-billions must be > 0")
     engine = engine or ("llama" if _is_gguf_quant(quant) else "vllm")
     needed, weight_gb = size_vram(inspection, context, agents, quant, params_billions)
+    # For a hybrid (Mamba/linear-attention) model only the full-attention layers
+    # bear a growing KV cache; kv_layers is that count, or every layer otherwise.
+    kv_layers = getattr(inspection, "kv_layers", None) or inspection.n_hidden_layers
+    is_hybrid = bool(getattr(inspection, "n_full_attn_layers", None))
     kv_gb = kv_cache_gb(
-        inspection.n_hidden_layers, inspection.n_kv_heads, inspection.head_dim,
+        kv_layers, inspection.n_kv_heads, inspection.head_dim,
         context, agents,
     )
 
@@ -212,6 +216,10 @@ def build_recommendation(
         "min_throughput": min_throughput,
         "est_tok_s": estimate(best) if best else None,
         "est_tok_s_basis": "single_stream",
+        "kv_layers": kv_layers,
+        # A hybrid's Mamba cache is sized for max_num_seqs; vLLM's 1024 default
+        # overruns it at long context, so size it to the concurrency asked for.
+        "recommended_max_num_seqs": agents if is_hybrid else None,
         "fits": best is not None,
         "offer": _offer_row(best, estimate(best)) if best else None,
         "reason": "",
@@ -277,8 +285,9 @@ def _suggestions(inspection, weight_gb, context, agents, offers, budget, fitting
         room_gb = (
             biggest * _SIZING_DEFAULTS["util"] - _SIZING_DEFAULTS["overhead_gb"] - weight_gb
         )
+        kv_layers = getattr(inspection, "kv_layers", None) or inspection.n_hidden_layers
         per_token_gb = kv_cache_gb(
-            inspection.n_hidden_layers, inspection.n_kv_heads, inspection.head_dim, 1, 1
+            kv_layers, inspection.n_kv_heads, inspection.head_dim, 1, 1
         )
         tokens = int(room_gb / per_token_gb) if room_gb > 0 else 0
         if tokens >= agents:
@@ -384,6 +393,15 @@ def recommend_command(
         f"  weights {result['weights_gb']} GB + KV cache {result['kv_cache_gb']} GB "
         f"-> {result['vram_needed_gb']} GB VRAM"
     )
+    if getattr(insp, "n_full_attn_layers", None):
+        console.print(
+            f"  hybrid: KV counts {result['kv_layers']}/{insp.n_hidden_layers} "
+            f"full-attention layers; the linear/Mamba layers' fixed per-sequence "
+            f"state is NOT in this estimate, so keep headroom. Set max_num_seqs to "
+            f"at least {result['recommended_max_num_seqs']} (your concurrency) and "
+            f"no higher than needed - vLLM's 1024 default overruns the Mamba cache "
+            f"at long context; confirm the cache fits with a real boot."
+        )
     if result["active_params_b"]:
         moe = getattr(insp, "is_moe", False)
         console.print(

@@ -133,6 +133,12 @@ _HYBRID_ATTENTION_MARKERS = (
     "falcon_mamba", "deltanet", "gdn", "minimax",
 )
 
+# layer_types substrings that mark a layer as NOT holding a context-growing KV
+# cache (a linear-attention / Mamba / recurrent layer with a fixed state).
+_LINEAR_LAYER_MARKERS = (
+    "linear", "mamba", "recurrent", "ssm", "conv", "delta", "gdn",
+)
+
 
 class ModelInspectError(JambuError):
     exit_code = 12
@@ -175,6 +181,10 @@ class ModelInspection:
     n_experts: Optional[int] = None
     n_experts_active: Optional[int] = None
 
+    # For a hybrid (linear-attention/Mamba) model, how many layers bear a growing
+    # KV cache. None when dense, or when hybrid but the pattern is unreadable.
+    n_full_attn_layers: Optional[int] = None
+
     def __post_init__(self) -> None:
         cfg = self.hf_config or {}
         # Multimodal configs nest the language model under text_config.
@@ -202,6 +212,26 @@ class ModelInspection:
             )
         if self.n_experts_active is None:
             self.n_experts_active = cfg.get("num_experts_per_tok")
+        # Hybrid KV-bearing layer count: in a Mamba/linear-attention hybrid only
+        # the attention layers hold a KV cache that grows with context; the
+        # linear/Mamba layers keep a fixed state. Gated on is_hybrid_attention so
+        # a dense sliding-window model (e.g. Gemma3, whose layer_types also lists
+        # "full_attention") is NOT reduced - its sliding layers still bear a KV
+        # cache, and dropping them would under-size the card. Count any layer
+        # that is not linear/Mamba as KV-bearing, so a windowed layer still
+        # counts (conservative). Prefer the explicit list, then the interval.
+        if self.n_full_attn_layers is None and self.is_hybrid_attention:
+            layer_types = cfg.get("layer_types")
+            if isinstance(layer_types, list) and layer_types:
+                kv_bearing = sum(
+                    1 for t in layer_types
+                    if not any(m in str(t).lower() for m in _LINEAR_LAYER_MARKERS))
+                if 0 < kv_bearing < len(layer_types):
+                    self.n_full_attn_layers = kv_bearing
+            if self.n_full_attn_layers is None:
+                interval = cfg.get("full_attention_interval")
+                if isinstance(interval, int) and interval > 0 and self.n_hidden_layers:
+                    self.n_full_attn_layers = max(1, math.ceil(self.n_hidden_layers / interval))
 
     # -- derived sizing -------------------------------------------------
 
@@ -214,6 +244,12 @@ class ModelInspection:
     @property
     def is_moe(self) -> bool:
         return bool(self.n_experts and self.n_experts >= 2 and self.n_experts_active)
+
+    @property
+    def kv_layers(self) -> Optional[int]:
+        """Layers that bear a growing KV cache: the full-attention count for a
+        hybrid whose pattern we could read, else every layer."""
+        return self.n_full_attn_layers or self.n_hidden_layers
 
     @property
     def active_fraction(self) -> float:
@@ -266,10 +302,11 @@ class ModelInspection:
         unknown. Unlike suggested_min_vram_gb, this scales with context.
         """
         weight_gb = weight_gb_override or self.weight_gb
-        if not (weight_gb and self.n_hidden_layers and self.n_kv_heads and self.head_dim):
+        layers = self.kv_layers
+        if not (weight_gb and layers and self.n_kv_heads and self.head_dim):
             return None
         return math.ceil(agentic_vram_gb(
-            weight_gb, self.n_hidden_layers, self.n_kv_heads, self.head_dim,
+            weight_gb, layers, self.n_kv_heads, self.head_dim,
             context_length, max_seqs,
         ))
 
@@ -297,6 +334,8 @@ class ModelInspection:
             "n_experts": self.n_experts,
             "n_experts_active": self.n_experts_active,
             "active_params": self.active_params,
+            "n_full_attn_layers": self.n_full_attn_layers,
+            "kv_layers": self.kv_layers,
             "architectures": self.architectures,
             "model_type": self.model_type,
             "max_position_embeddings": self.max_position_embeddings,

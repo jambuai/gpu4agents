@@ -5,7 +5,8 @@ from gpu4agents.cli.recommend import build_recommendation
 
 KEYS = {"model", "engine", "quant", "context", "agents", "weights_gb", "kv_cache_gb",
         "vram_needed_gb", "fits", "offer", "reason", "suggestions", "nearest_offer",
-        "active_params_b", "min_throughput", "est_tok_s", "est_tok_s_basis"}
+        "active_params_b", "min_throughput", "est_tok_s", "est_tok_s_basis",
+        "kv_layers", "recommended_max_num_seqs"}
 OFFER_KEYS = {"id", "gpu", "vram_gb", "hourly_cost_usd", "region", "est_tok_s"}
 
 
@@ -232,6 +233,50 @@ def test_params_billions_feeds_the_throughput_estimate():
                                budget=None, params_billions=30.0)
     assert out["active_params_b"] == round(30.0 * insp.active_fraction, 2)
     assert out["offer"]["est_tok_s"] is not None
+
+
+def hybrid_inspection(total_params, n_layers=64, interval=4, bpp=2.0):
+    from gpu4agents.core.model_inspect import ModelInspection
+    layer_types = (["linear_attention"] * (interval - 1) + ["full_attention"]) * (
+        n_layers // interval)
+    return ModelInspection(
+        repo_id="xtools/qwensploit", revision="main", model_type="qwen3_5",
+        architectures=["Qwen3_5ForConditionalGeneration"], is_hybrid_attention=True,
+        total_params=total_params, bytes_per_param=bpp,
+        hf_config={"num_hidden_layers": n_layers, "num_attention_heads": 24,
+                   "num_key_value_heads": 4, "head_dim": 256,
+                   "full_attention_interval": interval, "layer_types": layer_types},
+    )
+
+
+def test_hybrid_model_fits_a_140gb_card_that_all_layers_would_reject():
+    # The real Qwensploit case: 27B hybrid, 204800 context, 4 agents, served FP8.
+    # Counting all 64 layers it needs ~300 GB ("no fit"); counting 16 it fits 140.
+    insp = hybrid_inspection(27_000_000_000)
+    offer = fake_offer(140, 3.52, id="h200nvl", gpu="NVIDIA H200 NVL")
+    out = build_recommendation(insp, model="xtools/qwensploit", context=204800, agents=4,
+                               quant="fp8", offers=[offer], budget=None)
+    assert out["kv_layers"] == 16  # not 64
+    assert out["fits"] is True
+    assert out["offer"]["id"] == "h200nvl"
+    # A safe max_num_seqs is proposed before renting, not vLLM's 1024 default.
+    assert out["recommended_max_num_seqs"] == 4
+
+
+def test_all_layers_sizing_would_reject_the_same_card():
+    # Same model/card but sized as a dense 64-layer model (the old behaviour):
+    # KV blows past 140 GB and it is reported as "no fit", confirming the fix is
+    # what makes the difference.
+    from gpu4agents.core.model_inspect import ModelInspection
+    dense = ModelInspection(
+        repo_id="x/dense", revision="main", total_params=27_000_000_000, bytes_per_param=2.0,
+        hf_config={"num_hidden_layers": 64, "num_attention_heads": 24,
+                   "num_key_value_heads": 4, "head_dim": 256})
+    out = build_recommendation(dense, model="x/dense", context=204800, agents=4,
+                               quant="fp8", offers=[fake_offer(140, 3.52, gpu="NVIDIA H200 NVL")],
+                               budget=None)
+    assert out["kv_layers"] == 64
+    assert out["fits"] is False
 
 
 def test_negative_throughput_flags_are_rejected():
