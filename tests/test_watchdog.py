@@ -374,6 +374,42 @@ def test_identify_with_an_unchanged_policy_records_no_audit_event(agent_factory)
     assert agent.records("policy_synced") == []
 
 
+def test_raising_the_cap_calls_off_a_budget_shutdown(agent_factory):
+    """End to end: pushing a higher cap must change what the guard decides.
+
+    $10/h for one hour is $10 spent, over a $5 cap, so the guard would stop the
+    machine. A long interval keeps the loop from acting while /state still
+    evaluates on demand.
+    """
+    agent = agent_factory(
+        policy(idle_timeout_s=3600.0, max_session_cost_usd=5.0, hourly_cost_usd=10.0),
+        created_at=time.time() - 3600,
+        interval_s=3600.0,
+        env={"JAMBU_SESSION_STARTED_AT": str(time.time() - 3600)},
+    )
+    before = agent.client.state()["decision"]
+    assert before["action"] == "stop" and before["reason"] == "budget_exceeded"
+
+    agent.client.identify("1", hourly_cost_usd=10.0, policy={"max_session_cost_usd": 100.0})
+
+    assert agent.client.state()["decision"]["action"] == "none"
+
+
+def test_lowering_the_cap_triggers_a_budget_shutdown(agent_factory):
+    agent = agent_factory(
+        policy(idle_timeout_s=3600.0, max_session_cost_usd=100.0, hourly_cost_usd=10.0),
+        created_at=time.time() - 3600,
+        interval_s=3600.0,
+        env={"JAMBU_SESSION_STARTED_AT": str(time.time() - 3600)},
+    )
+    assert agent.client.state()["decision"]["action"] == "none"
+
+    agent.client.identify("1", hourly_cost_usd=10.0, policy={"max_session_cost_usd": 5.0})
+
+    after = agent.client.state()["decision"]
+    assert after["action"] == "stop" and after["reason"] == "budget_exceeded"
+
+
 def test_manual_shutdown_route(agent_factory):
     agent = agent_factory(policy(idle_timeout_s=3600.0))
     agent.client.shutdown("destroy", reason="manual")

@@ -661,10 +661,12 @@ class Server:
                 "Push lifecycle/budget edits in gpu.yaml (cost cap, idle timeout, max lifetime, "
                 "auto-stop/destroy) to the running machine's watchdog, which enforces them on its "
                 "own. Use after editing gpu.yaml when you do not want to re-run gpu_setup. Nothing "
-                "is rented; a stopped or unreachable machine is a no-op.",
+                "is rented, but TIGHTENING a value (a lower cap, a shorter timeout, auto_destroy on) "
+                "can make the watchdog stop or destroy the machine on its next tick: the result's "
+                "`decision` says when it will. A stopped or unreachable machine is a no-op.",
                 _schema({}),
                 self.tool_policy_sync,
-                {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
+                {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True},
             ),
             Tool(
                 "gpu_connection",

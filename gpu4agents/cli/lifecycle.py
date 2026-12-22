@@ -31,15 +31,48 @@ def policy_sync_command(ctx: typer.Context) -> None:
         return
     if context.json:
         print_json(result)
-        return
-    changed = result.get("changed") or {}
-    if not result.get("reachable"):
-        console.print(Text("watchdog not reachable; nothing synced", style="yellow"))
-    elif not changed:
-        console.print(Text("policy already in sync", style="green"))
     else:
-        for field, change in changed.items():
-            console.print(f"~ {field}: {change['old']} -> {change['new']}")
+        _print_policy_sync(result)
+    # A machine that exists but did not get the edit is the exact failure this
+    # command guards against: a non-zero exit so a script or agent notices.
+    if result.get("instance_id") and result.get("reason") in ("unreachable", "no_watchdog_endpoint"):
+        raise typer.Exit(1)
+
+
+def _print_policy_sync(result: dict) -> None:
+    reason = result.get("reason")
+    instance = result.get("instance_id")
+    if reason == "no_instance":
+        console.print(Text("no running machine; nothing to sync", style="dim"))
+        return
+    if reason == "disabled":
+        console.print(Text("the watchdog is disabled in gpu.yaml; nothing to sync", style="yellow"))
+        return
+    if reason in ("unreachable", "no_watchdog_endpoint"):
+        console.print(
+            Text(
+                "could not reach the watchdog; the machine still enforces its old policy. "
+                "If it is stopped, `gpu setup` applies the edit on restart; otherwise retry "
+                "`gpu policy sync` once it answers.",
+                style="yellow",
+            )
+        )
+        return
+    if reason == "in_sync":
+        console.print(Text(f"policy already in sync on {instance}", style="green"))
+        return
+    for field, change in (result.get("changed") or {}).items():
+        console.print(f"~ {field}: {change['old']} -> {change['new']}")
+    decision = result.get("decision") or {}
+    if decision.get("action") in ("stop", "destroy"):
+        console.print(
+            Text(
+                f"! this makes the watchdog {decision['action']} the machine now "
+                f"({decision.get('reason')})",
+                style="bold yellow",
+            )
+        )
+    console.print(Text(f"synced {len(result.get('changed') or {})} field(s) to {instance}", style="green"))
 
 
 def lock_command(

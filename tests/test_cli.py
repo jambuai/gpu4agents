@@ -934,3 +934,24 @@ def test_help_lists_policy():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
     assert "policy" in result.stdout
+
+
+def test_policy_sync_exits_nonzero_when_the_machine_keeps_the_old_policy(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "--model", "org/model"]).exit_code == 0
+    from gpu4agents.core.engine import Engine
+
+    monkeypatch.setattr(
+        Engine,
+        "policy_sync",
+        lambda self: {
+            "changed": {},
+            "reachable": False,
+            "reason": "unreachable",
+            "decision": None,
+            "instance_id": "i-1",
+        },
+    )
+    result = runner.invoke(app, ["policy", "sync"])
+    assert result.exit_code == 1
+    assert "still enforces its old policy" in result.stdout

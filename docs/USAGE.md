@@ -17,6 +17,7 @@ Operator reference. The project front page is the [README](../README.md). Field-
 | `gpu status` | Reconcile local and provider state, show the guard decision |
 | `gpu lock --for 2h` | Prevent automatic shutdown until the TTL expires |
 | `gpu unlock` | Resume normal lifecycle rules |
+| `gpu policy sync` | Push gpu.yaml lifecycle/budget edits (cost cap, idle timeout, max lifetime, auto-stop/destroy) to the running machine's watchdog without re-running setup. `gpu setup` and `gpu status` do this and show drift on their own; a tightened value can stop the machine now |
 | `gpu stop` | Stop compute. Idempotent. Where a stopped machine still bills its disk (Vast.ai) it says how much, and whether anything will remove it |
 | `gpu destroy` | Destroy the remote resource. Idempotent. Job results not downloaded yet are fetched first; if that fails it refuses, and `--discard-outputs` deletes them |
 | `gpu logs` | The model server's log on the instance (`--source runtime\|onstart\|watchdog\|provider`, `--lines N`). Falls back to the provider's container log when the watchdog does not answer |
