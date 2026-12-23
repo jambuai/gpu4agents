@@ -251,12 +251,15 @@
         <img src="/media/platform.svg" alt="GPU for Agents platform and workload profiles" width="1040" height="608" style="display:block;max-width:100%;height:auto;margin:20px 0;border-radius:16px" />
         <div class="grid3">
           <div class="card em" id="standalone"><h4>Claude Code Standalone</h4><p>After initializing a compatible model with <code>gpu init --model &lt;repo&gt; --claude</code>, review the offers and budget, provision with <code>gpu setup</code>, then launch with <code>gpu claude</code>. The launcher configures the installed client and project-specific gateway.</p><p><a href="https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#claude-code-standalone">Standalone workflow guide</a></p></div>
-          <div class="card em"><h4>Model serving</h4><p>Qwen and Llama for language; SDXL and FLUX for images; Whisper and compatible speech models for audio. Video pipelines run as GPU jobs or custom servers.</p><p><a href="#serving">Serving reference</a></p></div>
+          <div class="card em"><h4>Model serving</h4><p>Language, image, audio, vision pipelines and embeddings via compatible APIs; custom servers and GPU jobs cover specialized video, pose, tracking, 3D, rendering and general CUDA workloads.</p><p><a href="#serving">Serving reference</a></p></div>
           <div class="card em"><h4>GPU jobs</h4><p>Execute a program on rented compute and retrieve completed output artifacts.</p><p><a href="#jobs">Job reference</a></p></div>
           <div class="card em"><h4>GPU queues</h4><p>Run a bounded pool for recurring jobs, with verified outputs and retries after machine loss.</p><p><a href="#queue">Queue reference</a></p></div>
           <div class="card em"><h4>Lifecycle and dashboard</h4><p>Track boot progress, request load and instance costs; monitor or reconcile the project with the provider and live lifecycle policy.</p><p><a href="#lifecycle">Lifecycle reference</a></p></div>
           <div class="card em"><h4>Connect your provider</h4><p>Use built-in Vast.ai, RunPod or Lambda adapters; review a custom adapter for other providers.</p><p><a href="#providers">Provider reference</a></p></div>
         </div>
+        <h3>GPU workload examples</h3>
+        <a href="/media/flow-coding-agents.svg"><img src="/media/flow-coding-agents.svg" alt="GPU workload map showing twelve model and compute families, from language models to video, vision, pose, 3D and CUDA." width="1080" height="694" style="display:block;max-width:100%;height:auto;margin:20px 0;border-radius:16px" loading="lazy" /></a>
+        <p>The examples are not a closed catalog. Choose a compatible built-in endpoint, custom server or remote GPU job for the model and runtime you need.</p>
         <h3 id="sizing">Sizing and performance</h3>
         <img src="/media/sizing.svg" alt="Requirements, recommendation, provision and real measured performance" width="1040" height="312" style="display:block;max-width:100%;height:auto;margin:20px 0;border-radius:16px" loading="lazy" />
         <div class="tbl"><table>
@@ -781,7 +784,7 @@ conn = ensure_gpu()
       <!-- ================= SERVING ================= -->
       <section class="doc" id="serving">
         <h2><span class="n">12</span>Serving models</h2>
-        <p class="sub"><code>gpu init --model &lt;repo&gt;</code> reads the Hugging Face model card and selects the engine and routes. Compatible OpenAI clients can call the supported tasks. For video generation or rendering (for example, a user-provided Wan2.1 pipeline), use <a href="#jobs">remote jobs</a> or a custom server.</p>
+        <p class="sub"><code>gpu init --model &lt;repo&gt;</code> reads the Hugging Face model card and selects the engine and routes. Compatible OpenAI clients can call the supported tasks. For specialized video, pose, segmentation, tracking, 3D or general GPU workloads, use <a href="#jobs">remote jobs</a> or a custom server when the built-in API does not cover the task.</p>
         <div class="tbl"><table>
           <tr><th>The model</th><th>Engine</th><th>Routes</th></tr>
           <tr><td>chat, vision-language (e.g. Qwen, Llama)</td><td><code>vllm</code></td><td><code>/v1/chat/completions</code> (with tools) · <code>/v1/completions</code> · <code>/v1/responses</code></td></tr>
@@ -789,7 +792,7 @@ conn = ensure_gpu()
           <tr><td>voice</td><td><code>hf</code></td><td><code>/v1/audio/speech</code></td></tr>
           <tr><td>transcription (e.g. Whisper)</td><td><code>hf</code></td><td><code>/v1/audio/transcriptions</code> · <code>/v1/audio/translations</code></td></tr>
           <tr><td>embeddings</td><td><code>hf</code></td><td><code>/v1/embeddings</code></td></tr>
-          <tr><td>any other pipeline (detection, depth, …)</td><td><code>hf</code></td><td><code>/v1/pipeline</code></td></tr>
+          <tr><td>compatible pipeline (detection, segmentation, depth, classification, …)</td><td><code>hf</code></td><td><code>/v1/pipeline</code></td></tr>
           <tr><td>a model none of these load</td><td><code>custom</code></td><td>yours, from a server the agent writes</td></tr>
           <tr><td>no server, only jobs</td><td><code>none</code></td><td>none</td></tr>
         </table></div>

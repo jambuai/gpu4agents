@@ -11,12 +11,16 @@ Provision GPUs in your own provider account for model serving, jobs and recurrin
 
 | Workload | Examples | Output |
 | --- | --- | --- |
-| Language and vision | Qwen, Llama, compatible VLMs | Code, document analysis, evaluation |
-| Image | SDXL, FLUX | Thumbnails, storyboards and assets |
-| Audio | Whisper, compatible TTS | Subtitles and narration |
-| Video | Your video pipeline (e.g. Wan2.1 via custom jobs) | Generated clips and renders |
-| Training | Your PyTorch scripts | Checkpoints and metrics |
-| Batch processing | Your media jobs | Artifacts from a bounded GPU pool |
+| Language and multimodal | Qwen, Llama, Qwen-VL, LLaVA | Coding, evaluations, document and image understanding |
+| Image and video generation | FLUX, SDXL, Wan, HunyuanVideo | Storyboards, product images, generated clips, image-to-video |
+| Audio and speech | Whisper, compatible TTS models | SRT/VTT subtitles, translated transcripts, narration |
+| Detection, segmentation and tracking | YOLO, RT-DETR, SAM 2 | Object detection, masks, tracking and rotoscoping |
+| Pose, depth and 3D | ViTPose, RTMPose, Depth Anything, TRELLIS | Keypoints, motion analysis, depth maps and 3D assets |
+| Embeddings and retrieval | BGE, Sentence Transformers | Semantic search, RAG and document indexing |
+| Rendering and processing | Blender, FFmpeg with CUDA | Rendering, transcoding and GPU batch processing |
+| Training and general GPU compute | PyTorch, JAX, your CUDA code | Fine-tuning, simulations, benchmarks and custom computations |
+
+Examples illustrate workload families. Use compatible model endpoints, custom services, or your own GPU jobs.
 
 [Model serving](https://github.com/jambuai/gpu4agents/blob/main/SERVING.md) · [GPU jobs](https://github.com/jambuai/gpu4agents/blob/main/JOBS.md) · [Job queues](https://github.com/jambuai/gpu4agents/blob/main/QUEUE.md)
 

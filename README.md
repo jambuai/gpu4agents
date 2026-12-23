@@ -6,7 +6,7 @@
 
 **Run Claude Code with your own model. Give your agents access to GPU compute.**
 
-Provision cloud GPUs from your own provider account to run compatible language, image, audio and other specialized models, or execute your own video, training and rendering workloads. Keep the agent you already use; GPU for Agents handles GPU selection, provisioning, monitoring and lifecycle.
+Provision cloud GPUs from your own provider account for language models, image and video generation, computer vision, speech, 3D, training or your own GPU code. Keep the agent you already use; GPU for Agents handles GPU selection, provisioning, monitoring and lifecycle.
 
 [![PyPI](https://img.shields.io/pypi/v/gpu4agents?color=5CBF3A&label=pypi)](https://pypi.org/project/gpu4agents/) [![Python versions](https://img.shields.io/pypi/pyversions/gpu4agents?color=5CBF3A)](https://pypi.org/project/gpu4agents/) [![CI](https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml/badge.svg)](https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-5CBF3A)](LICENSE)
 
@@ -16,7 +16,7 @@ Provision cloud GPUs from your own provider account to run compatible language, 
 
 <p align="center">
   <a href="docs/WORKFLOWS.md#claude-code-standalone"><img src="site/web/media/flow-claude-standalone.svg" alt="gpu claude launches Claude Code Standalone, connected through a local gateway to your independently hosted compatible model." width="400" /></a>
-  <a href="docs/AGENTS.md"><img src="site/web/media/flow-coding-agents.svg" alt="Claude Code, Codex, Gemini CLI and Cursor keep their existing models and use GPU for Agents to provision specialized text, image, audio and video workloads." width="400" /></a>
+  <a href="docs/AGENTS.md"><img src="site/web/media/flow-agent-tool.svg" alt="Your agent keeps its existing model and uses GPU for Agents for supported model APIs, custom servers, GPU jobs and queues." width="400" /></a>
 </p>
 
 | | |
@@ -28,22 +28,30 @@ Other clients can connect to a hosted model if they support its endpoint protoco
 
 ## Use cases
 
+<p align="center">
+  <a href="site/web/media/flow-coding-agents.svg"><img src="site/web/media/flow-coding-agents.svg" alt="GPU4Agents workload map: language, multimodal, image, video, audio, detection, tracking, segmentation, pose, depth, 3D, embeddings, rendering, training and custom CUDA workloads." width="100%" /></a>
+</p>
+
 | Workload | Example models / tools | What you can build |
 | --- | --- | --- |
-| Text, code and vision-language | Qwen, Llama, compatible VLMs | Coding, document analysis, model comparisons and evaluation. [Serving](SERVING.md) |
-| Image generation | SDXL, FLUX | Product images, storyboards, thumbnails and visual assets. [Serving](SERVING.md) |
-| Audio and speech | Whisper, compatible text-to-speech models | Transcription, SRT/VTT subtitles, translation and narration. [Serving](SERVING.md) |
-| Video generation and rendering | [Wan2.1](https://github.com/Wan-Video/Wan2.1), your GPU video pipeline | Generate clips, render scenes or process footage using custom servers or remote jobs. [Jobs](JOBS.md) |
-| Training and fine-tuning | PyTorch, your training scripts | Train on rented hardware and retrieve checkpoints and metrics. [Jobs](JOBS.md) |
-| High-volume media processing | Your audio, image or video jobs | Process batches with bounded GPU pools, retries and verified outputs. [Queues](QUEUE.md) |
+| Language and multimodal | Qwen, Llama, Qwen-VL, LLaVA | Coding, evaluations, document and image understanding. [Serving](SERVING.md) |
+| Image and video generation | FLUX, SDXL, Wan, HunyuanVideo | Storyboards, product images, generated clips, image-to-video. [Serving](SERVING.md) · [Jobs](JOBS.md) |
+| Audio and speech | Whisper, compatible TTS models | SRT/VTT subtitles, translated transcripts, narration. [Serving](SERVING.md) |
+| Detection, segmentation and tracking | YOLO, RT-DETR, SAM 2 | Object detection, masks, tracking and rotoscoping. [Pipelines](SERVING.md) · [Jobs](JOBS.md) |
+| Pose, depth and 3D | ViTPose, RTMPose, Depth Anything, TRELLIS | Keypoints, motion analysis, depth maps and 3D assets. [Jobs](JOBS.md) · [Custom servers](SERVING.md#4-your-own-server-runtimeengine-custom) |
+| Embeddings and retrieval | BGE, Sentence Transformers | Semantic search, RAG and document indexing. [Serving](SERVING.md) |
+| Rendering and processing | Blender, FFmpeg with CUDA | Rendering, transcoding and GPU batch processing. [Jobs](JOBS.md) |
+| Training and general GPU compute | PyTorch, JAX, your CUDA code | Fine-tuning, simulations, benchmarks and custom computations. [Jobs](JOBS.md) · [Queues](QUEUE.md) |
+
+Use supported model APIs, write a custom server for a specialized model, or run your own GPU program as a remote job. The examples illustrate workload families, not a fixed model catalog; choose a compatible runtime and dependencies for the GPU you select.
 
 ### Example: video production
 
 <p align="center">
-  <img src="site/web/media/flow-applications.svg" alt="An example media workflow coordinated by an agent or application: Whisper subtitles, SDXL or FLUX visual assets, text-to-speech narration and a remote GPU video job with MP4 output." width="850" />
+  <img src="site/web/media/flow-applications.svg" alt="GPU-powered video production: subtitles, object tracking, pose estimation, segmentation, generated images and clips, voice synthesis, rendering and transcoding." width="850" />
 </p>
 
-Your agent or application defines the pipeline. GPU for Agents supplies the compute, model endpoints, job execution, artifacts and queue management. Video pipelines such as Wan2.1 run as user-supplied jobs or custom servers; choose model and runtime combinations that fit your GPU.
+Your agent or application defines the pipeline. GPU for Agents supplies the compute, model endpoints, job execution, artifacts and queue management. A video workflow can analyze existing footage as well as generate new content. Specialized pipelines (for example, Wan or ViTPose) can run through user-supplied jobs or custom servers.
 
 **Why GPU for Agents?** Rent the right GPU for each task in your own account. Review pricing before renting, track the workload and automatically retire eligible idle compute.
 

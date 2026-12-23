@@ -68,18 +68,27 @@ use vLLM; GGUF models can use llama.cpp; additional pipeline models can use the
 Hugging Face server or a custom server. Applications connect to the documented
 routes using their own client. Not every model exposes every route.
 
-| Workload | Example models | User-facing result |
+![GPU workload families](../site/web/media/flow-coding-agents.svg)
+
+| Workload | Example models / tools | User-facing result |
 | --- | --- | --- |
-| Text/code/vision | Qwen, Llama, compatible VLMs | Coding and document analysis |
-| Image | SDXL, FLUX | Storyboards and thumbnails |
-| Audio | Whisper, compatible TTS | SRT/VTT subtitles and voice tracks |
-| Video | [Wan2.1](https://github.com/Wan-Video/Wan2.1), user-provided video pipeline | Clips or rendered scenes via remote jobs or custom servers |
+| Language and multimodal | Qwen, Llama, Qwen-VL, LLaVA | Coding, evaluations, document and image understanding |
+| Image and video generation | FLUX, SDXL, Wan, HunyuanVideo | Storyboards, product images, generated clips, image-to-video |
+| Audio and speech | Whisper, compatible TTS models | SRT/VTT subtitles, translated transcripts, narration |
+| Detection, segmentation and tracking | YOLO, RT-DETR, SAM 2 | Object detection, masks, tracking and rotoscoping |
+| Pose, depth and 3D | ViTPose, RTMPose, Depth Anything, TRELLIS | Keypoints, motion analysis, depth maps and 3D assets |
+| Embeddings and retrieval | BGE, Sentence Transformers | Semantic search, RAG and document indexing |
+| Rendering and processing | Blender, FFmpeg with CUDA | Rendering, transcoding and GPU batch processing |
+| Training and general GPU compute | PyTorch, JAX, your CUDA code | Fine-tuning, simulations, benchmarks and custom computations |
 
 ![Example media production workflow](../site/web/media/flow-applications.svg)
 
-The application or agent assembles this example workflow. Video models are
-user-supplied jobs or custom services, rather than a built-in video API. Model
-selection, dependencies and available GPU memory determine what can run.
+The application or agent assembles the workflow from the stages it needs.
+Video generation, pose estimation, tracking, segmentation and other specialized
+pipelines can run as user-supplied jobs or as custom services when the built-in
+routes do not cover the task. The named model families are examples, not a
+certified compatibility matrix. Model selection, dependencies, licenses and
+available GPU memory determine what can run.
 
 - [Serving contract](../SERVING.md)
 - [Application integration](INTEGRATION.md)
