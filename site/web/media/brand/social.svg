@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
   <title id="title">GPU for Agents — Jambu.ai</title>
-  <desc id="desc">GPU infrastructure for AI agents and applications, represented by an illustrated Amazonian electric eel.</desc>
+  <desc id="desc">GPU infrastructure for AI agents and applications, represented by an illustrated Amazonian jaguar.</desc>
   <defs>
     <radialGradient id="habitat" cx="67%" cy="62%" r="70%"><stop stop-color="#203822"/><stop offset=".58" stop-color="#111912"/><stop offset="1" stop-color="#0A0F0B"/></radialGradient>
     <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#9CAA9D" stroke-opacity=".075" stroke-width="1"/></pattern>
@@ -21,11 +21,11 @@
   <g font-family="JetBrains Mono, DM Mono, monospace">
     <text x="236" y="72" fill="#9CAA9D" font-size="14" letter-spacing="1.1">APPLIED INTELLIGENCE LAB</text>
     <text x="1140" y="72" fill="#9CAA9D" font-size="14" text-anchor="end" letter-spacing="1.1">AMAZON · BRAZIL</text>
-    <text x="1139" y="574" fill="#B4E06C" font-size="18" text-anchor="end">PORAQUÊ / ELECTRIC EEL</text>
-    <text x="1139" y="601" fill="#9CAA9D" font-size="14" text-anchor="end" font-style="italic">Electrophorus voltai</text>
+    <text x="1139" y="574" fill="#B4E06C" font-size="18" text-anchor="end">ONÇA-PINTADA / JAGUAR</text>
+    <text x="1139" y="601" fill="#9CAA9D" font-size="14" text-anchor="end" font-style="italic">Panthera onca</text>
   </g>
   <path d="M56 254H1140M56 546H1140" stroke="#354A3A" stroke-width="1" stroke-dasharray="4 7"/>
-  <image x="160" y="267" width="978" height="277" xlink:href="poraque.png" preserveAspectRatio="xMidYMid meet"/>
+  <image x="156" y="260" width="982" height="284" xlink:href="onca-pintada.png" preserveAspectRatio="xMidYMid meet"/>
   <path d="M56 574H110" stroke="#5CBF3A" stroke-width="4" stroke-linecap="round"/>
   <rect x="1" y="1" width="1198" height="628" fill="none" stroke="#354A3A" stroke-width="2"/>
 </svg>

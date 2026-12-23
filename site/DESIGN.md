@@ -28,15 +28,15 @@ One accent (leaf). Ember appears only where money is being lost.
 - Code and config shown are real: `gpu_setup`, `gpu_offers`, `lifecycle.idle_timeout: 15m`, `budget.max_hourly_cost_usd`.
 - No gradient text, no purple, no stock "AI" imagery.
 
-## Product identity: poraquê
+## Product identity: onça-pintada
 
-GPU for Agents is represented by the **poraquê**, the Amazonian electric eel
-(*Electrophorus voltai*). Its naturally electrical biology is a relevant
-metaphor for GPU compute. The two-tone, leaf-shaped fin in the product icon
-echoes the institutional mark without replacing it.
+GPU for Agents is represented by the **onça-pintada**, the jaguar
+(*Panthera onca*), an iconic animal of the Amazon. The animal evokes strength,
+precision and adaptability. Its rounded ears, powerful profile and rosette markings
+form a recognizable product icon in the existing leaf-green and lime palette.
 
-The [INPA article](https://antigo.inpa.gov.br/index.php/ultimas-noticias/3612-nova-especie-de-peixe-eletrico-descoberto-na-amazonia-emite-maior-descarga-entre-animais)
-documents the species and its Amazonian origin. The animal image is an original
+The [ICMBio species reference](https://www.gov.br/icmbio/pt-br/assuntos/biodiversidade/programa-de-manejo-populacional/onca-pintada/ficha-panthera-onca.pdf)
+documents the species and its range. The animal image is an original
 AI-assisted editorial illustration, not a photograph or a scientific specimen
 plate.
 
@@ -44,7 +44,7 @@ plate.
 | --- | --- |
 | `web/media/brand/icon.svg` | Product icon; navigation and square-format use |
 | `web/favicon.svg` | Compatibility mirror of the product icon |
-| `web/media/brand/poraque.png` | Transparent natural-history illustration, shared by the layouts |
+| `web/media/brand/onca-pintada.png` | Transparent natural-history illustration, shared by the layouts |
 | `web/media/brand/banner.svg` + `banner.png` | Editable layout and 1440×480 rendered README banner |
 | `web/media/brand/social.svg` + `social.png` | Editable layout and 1200×630 social preview image |
 
