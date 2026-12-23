@@ -1,5 +1,3 @@
-# GPU for Agents
-
 <p align="center">
   <img src="site/web/media/brand/banner.png" alt="GPU for Agents — GPU infrastructure for AI agents and applications, by Jambu.ai Applied Intelligence Lab. An illustrated onça-pintada, the Amazonian jaguar, represents the product." width="100%" />
 </p>
