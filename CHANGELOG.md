@@ -2,6 +2,13 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.30.2] - 2026-12-23
+
+### Fixed
+- **gpt-oss tool calls reach the client.** `openai/gpt-oss-120b` served with no `--tool-call-parser` decided to call a tool and vLLM answered `finish_reason: stop` with empty `content` and no `tool_calls`; every agent step that used a tool came back empty (A100, 2026-12-23). `tool_calling: auto` now picks the `openai` parser for gpt-oss.
+- **`gpu recommend` sizes MXFP4 weights.** gpt-oss declares `quant_method: mxfp4`, which was unknown, so sizing stopped with "the weight dtype is unknown". MXFP4 now counts 0.55 bytes per parameter (117B parameters in about 65 GB).
+- **Qwen 2507 Instruct models get no reasoning parser.** They do not think; with `--reasoning-parser qwen3` the whole answer was filed as reasoning and `content` came back empty (Qwen3-30B-A3B-Instruct-2507, 2026-12-22). The 2507 Thinking models keep it.
+
 ## [0.30.1] - 2026-12-22
 
 ### Fixed
