@@ -43,7 +43,7 @@ Other clients can connect to a hosted model if they support its endpoint protoco
 | Rendering and processing | Blender, FFmpeg with CUDA | Rendering, transcoding and GPU batch processing. [Jobs](JOBS.md) |
 | Training and general GPU compute | PyTorch, JAX, your CUDA code | Fine-tuning, simulations, benchmarks and custom computations. [Jobs](JOBS.md) · [Queues](QUEUE.md) |
 
-Use supported model APIs, write a custom server for a specialized model, or run your own GPU program as a remote job. The examples illustrate workload families, not a fixed model catalog; choose a compatible runtime and dependencies for the GPU you select.
+Use supported model APIs, write a custom server for a specialized model, or run your own GPU program as a remote job. Bring your own model in any workload category. The named models are examples, not a fixed catalog: GPU for Agents can run any model or program compatible with your selected GPU environment, using built-in APIs, custom servers or jobs.
 
 ### Example: video production
 

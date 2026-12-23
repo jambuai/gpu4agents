@@ -86,9 +86,9 @@ routes using their own client. Not every model exposes every route.
 The application or agent assembles the workflow from the stages it needs.
 Video generation, pose estimation, tracking, segmentation and other specialized
 pipelines can run as user-supplied jobs or as custom services when the built-in
-routes do not cover the task. The named model families are examples, not a
-certified compatibility matrix. Model selection, dependencies, licenses and
-available GPU memory determine what can run.
+routes do not cover the task. Bring any model or GPU program compatible with your selected environment. The
+names in the diagram and table are examples, not a fixed model catalog. Model
+selection, dependencies, licenses and available GPU memory determine what can run.
 
 - [Serving contract](../SERVING.md)
 - [Application integration](INTEGRATION.md)
