@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="303" viewBox="0 0 1040 303" role="img" aria-labelledby="title desc">
+  <title id="title">Cybersecurity and security research</title>
+  <desc id="desc">GPU4Agents provisions a compatible model in the user's GPU provider account. Claude Code Standalone uses that independently hosted model for authorized security engineering and isolated research. Example outcomes include code review, vulnerability triage, analysis of security logs, and remediation tests.</desc>
+  <defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#8DA391"/></marker></defs>
+  <rect x=".75" y=".75" width="1038.5" height="301.5" rx="15" fill="#0A0F0B" stroke="#354A3A" stroke-width="1.3"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <rect x="24" y="20" width="992" height="36" rx="9" fill="#1D3A24" stroke="#5CBF3A"/>
+    <text x="520" y="43" fill="#B4E06C" font-size="18" font-weight="700" text-anchor="middle">Cybersecurity &amp; security research · authorized environments</text>
+    <rect x="24" y="76" width="306" height="78" rx="10" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
+    <text x="177" y="107" fill="#ECF2E8" font-size="20" font-weight="700" text-anchor="middle">GPU4Agents</text>
+    <text x="177" y="130" fill="#B6C5B6" font-size="15" text-anchor="middle">Your GPU account · chosen model</text>
+    <path d="M330 115H351" stroke="#8DA391" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+    <rect x="364" y="76" width="312" height="78" rx="10" fill="#1D3A24" stroke="#5CBF3A" stroke-width="1.3"/>
+    <rect x="377" y="91" width="42" height="42" rx="7" fill="#ECF2E8"/>
+    <path d="M4 0H30V9H34V14H30V19H28V24H25V19H22V24H19V19H15V24H12V19H9V24H6V19H4V14H0V9H4Z M8.5 5H11.5V10H8.5Z M22.5 5H25.5V10H22.5Z" transform="translate(381 100) scale(1)" fill="#0A0F0B" fill-rule="evenodd"/>
+    <text x="436" y="108" fill="#ECF2E8" font-size="18" font-weight="700">Claude Code Standalone</text>
+    <text x="436" y="130" fill="#B6C5B6" font-size="15">Independent inference</text>
+    <path d="M676 115H697" stroke="#8DA391" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+    <rect x="710" y="76" width="306" height="78" rx="10" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
+    <g transform="translate(725 94)" fill="none" stroke="#6FC44D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 1L33 7V19Q32 30 18 37Q3 30 3 19V7Z"/><path d="m11 18 5 5 10-12"/></g>
+    <text x="775" y="108" fill="#ECF2E8" font-size="19" font-weight="700">Security engineering</text>
+    <text x="775" y="130" fill="#B6C5B6" font-size="15">Owned systems · isolated labs</text>
+    <text x="24" y="181" fill="#B6C5B6" font-size="13" font-weight="700">EXAMPLE WORKFLOWS</text>
+    <rect x="24" y="192" width="242" height="43" rx="9" fill="#172219" stroke="#354A3A"/><text x="145" y="218" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Secure code review</text>
+    <rect x="274" y="192" width="242" height="43" rx="9" fill="#172219" stroke="#354A3A"/><text x="395" y="218" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Vulnerability triage</text>
+    <rect x="524" y="192" width="242" height="43" rx="9" fill="#172219" stroke="#354A3A"/><text x="645" y="218" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Security log analysis</text>
+    <rect x="774" y="192" width="242" height="43" rx="9" fill="#172219" stroke="#354A3A"/><text x="895" y="218" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Remediation tests</text>
+      <rect x="24" y="245" width="992" height="37" rx="9" fill="#172219" stroke="#354A3A"/>
+    <text x="520" y="269" fill="#B6C5B6" font-size="15" font-weight="700" text-anchor="middle">Example external tools: Semgrep · Trivy · OSV-Scanner · OpenSSF Scorecard</text>
+  </g>
+</svg>

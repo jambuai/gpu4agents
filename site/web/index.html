@@ -233,7 +233,7 @@
         <a class="flow-card" href="/docs/#agents"><img src="/media/flow-agent-tool.svg" alt="Your existing agent uses GPU for Agents for supported model APIs, custom servers and GPU jobs." width="420" height="362" /></a>
       </div>
       <p class="mode-note">Other clients can connect to compatible model endpoints if they support configurable base URLs and the endpoint protocol. Applications use the same infrastructure through the <a class="inline-link" href="/docs/#apps">CLI and model APIs</a>.</p>
-      <div class="section-head workload-head"><h2>What can you run?</h2><p class="lead">Use compatible models, custom services or your own GPU code. Choose the GPU for the job instead of fitting the job to your machine.</p></div>
+      <div class="section-head workload-head"><h2>What can you run?</h2><p class="lead">Bring your own model in any category or run your own GPU code. The names below are examples; choose a compatible runtime and the right GPU for the job.</p></div>
       <a class="media-flow workload-map" href="/media/flow-coding-agents.svg"><img src="/media/flow-coding-agents.svg" alt="Map of GPU workloads: language, vision-language, image and video generation, audio and speech, object detection and tracking, segmentation, pose and motion, depth and 3D, embeddings, rendering, training and custom CUDA code." width="1080" height="694" loading="lazy" /></a>
       <div class="workflow-grid">
         <a class="workflow-card" href="/docs/#serving"><svg class="symbol" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x='3' y='5' width='26' height='22' rx='3'/><path d='m10 11-4 4 4 4m12-8 4 4-4 4m-6 3 2-14'/></svg><h3>AI engineering</h3><p>Develop with language and multimodal models, compare them on your own dataset, and add embeddings to your applications.</p><span class="link">Model serving &rarr;</span></a>
@@ -247,6 +247,13 @@
         <h3>Example: video production</h3>
         <a class="media-flow" href="/media/flow-applications.svg"><img src="/media/flow-applications.svg" alt="Choose stages for GPU-powered video production: transcription, detection and tracking, pose, segmentation, image and video generation, speech and rendering." width="1040" height="389" loading="lazy" /></a>
         <p>Your agent or application defines the workflow. GPU for Agents provides model endpoints, job execution, output artifacts and queue management. Specialized models and tools such as Wan, ViTPose and SAM 2 can run as user-supplied jobs or custom servers with the appropriate runtime, dependencies and GPU. <a class="inline-link" href="/docs/#jobs">Explore GPU jobs</a>.</p>
+      </div>
+      <div class="media-example" id="security-research">
+        <h3>Cybersecurity &amp; security research</h3>
+        <a class="media-flow" href="/media/flow-security-research.svg"><img src="/media/flow-security-research.svg" alt="GPU4Agents, Claude Code Standalone and authorized security engineering workflows." width="1040" height="303" loading="lazy" /></a>
+        <p>Run Claude Code Standalone with a compatible open-weight model selected and evaluated by your team. Use GPU infrastructure in your own provider account for secure code review, vulnerability triage, security log analysis and remediation tests in authorized environments.</p>
+        <p>Use established security tooling in your authorized workflow: <a class="inline-link" href="https://docs.semgrep.dev/">Semgrep</a> for AppSec, <a class="inline-link" href="https://trivy.dev/">Trivy</a> for infrastructure checks, <a class="inline-link" href="https://google.github.io/osv-scanner/">OSV-Scanner</a> for dependency findings, and <a class="inline-link" href="https://github.com/ossf/scorecard">OpenSSF Scorecard</a> for supply-chain practices. These are external tools.</p>
+        <p>For isolated assessment research, <a class="inline-link" href="https://github.com/jambuai/pentest-harness">Pentest Harness</a> is a companion Jambu.ai research prototype. <a class="inline-link" href="/docs/#standalone">Explore Claude Code Standalone</a>. <a class="inline-link" href="https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#security-tooling-and-research-landscape">Agentic security research landscape</a>.</p>
       </div>
       <details class="architecture-details" id="how">
         <summary>Platform architecture</summary>

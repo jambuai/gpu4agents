@@ -43,7 +43,7 @@ Other clients can connect to a hosted model if they support its endpoint protoco
 | Rendering and processing | Blender, FFmpeg with CUDA | Rendering, transcoding and GPU batch processing. [Jobs](JOBS.md) |
 | Training and general GPU compute | PyTorch, JAX, your CUDA code | Fine-tuning, simulations, benchmarks and custom computations. [Jobs](JOBS.md) · [Queues](QUEUE.md) |
 
-Use supported model APIs, write a custom server for a specialized model, or run your own GPU program as a remote job. The examples illustrate workload families, not a fixed model catalog; choose a compatible runtime and dependencies for the GPU you select.
+Use supported model APIs, write a custom server for a specialized model, or run your own GPU program as a remote job. Bring your own model in any workload category. The named models are examples, not a fixed catalog: GPU for Agents can run any model or program compatible with your selected GPU environment, using built-in APIs, custom servers or jobs.
 
 ### Example: video production
 
@@ -52,6 +52,18 @@ Use supported model APIs, write a custom server for a specialized model, or run 
 </p>
 
 Your agent or application defines the pipeline. GPU for Agents supplies the compute, model endpoints, job execution, artifacts and queue management. A video workflow can analyze existing footage as well as generate new content. Specialized pipelines (for example, Wan or ViTPose) can run through user-supplied jobs or custom servers.
+
+### Cybersecurity & security research
+
+<p align="center">
+  <img src="site/web/media/flow-security-research.svg" alt="GPU4Agents provisions a chosen compatible model for Claude Code Standalone, supporting authorized security engineering and isolated research." width="850" />
+</p>
+
+Run Claude Code Standalone against an independently hosted, compatible open-weight model for your team's security engineering workflow. Select and evaluate the model for secure code review, vulnerability triage, security log analysis and remediation regression tests. Use your own GPU provider account and keep the laboratory scope, data access and permissions under your control.
+
+**Security tooling:** [Semgrep](https://docs.semgrep.dev/) for code analysis and AppSec triage, [Trivy](https://trivy.dev/) for infrastructure and container security checks, [OSV-Scanner](https://google.github.io/osv-scanner/) for dependency vulnerabilities, and [OpenSSF Scorecard](https://github.com/ossf/scorecard) for software supply-chain practices. These are external tools, not bundled GPU4Agents features. See the [security research landscape](docs/WORKFLOWS.md#security-tooling-and-research-landscape) for related agentic frameworks, including Decepticon and ARTEX.
+
+**Jambu.ai ecosystem:** [Pentest Harness](https://github.com/jambuai/pentest-harness) is a companion research prototype for authorized, isolated security assessments. GPU4Agents supplies model infrastructure; the harness defines the research environment. [Standalone workflow](docs/WORKFLOWS.md#claude-code-standalone).
 
 **Why GPU for Agents?** Rent the right GPU for each task in your own account. Review pricing before renting, track the workload and automatically retire eligible idle compute.
 
