@@ -1,21 +1,28 @@
 # GPU for Agents
 
-**GPU infrastructure for AI agents and applications.**
+**Run Claude Code with your own model. Give your agents access to GPU compute.**
 
-Bring your own models. Run GPU workloads. Control the lifecycle.
+Provision GPUs in your own provider account for model serving, jobs and recurring workloads.
 
-Give your coding agent access to cloud GPUs, or use the same infrastructure from your application. Provision, monitor and retire compute in your own GPU provider account.
+- **Claude Code Standalone:** `gpu claude` launches your installed Claude Code with a compatible independently hosted model and local gateway. [Guide](https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#claude-code-standalone)
+- **GPU as a tool:** keep your existing Claude Code, Codex, Gemini CLI or Cursor model and let the agent provision GPUs, serve models and run specialized jobs. [Integration](https://github.com/jambuai/gpu4agents/blob/main/docs/AGENTS.md)
 
 ## Use cases
 
-| What you want to do | How it helps |
-| --- | --- |
-| [Compare two models on your own test set](https://github.com/jambuai/gpu4agents/blob/main/docs/AGENTS.md) | Let your agent provision cloud GPUs and run the evaluation. |
-| [Run Claude Code with your own model](https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#claude-code-standalone) | Connect Claude Code Standalone to a compatible hosted model. |
-| [Size a GPU for long context and concurrent requests](https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#sizing-and-observability) | Compare memory and throughput estimates, then measure your running endpoint. |
-| [Add transcription or image generation to your app](https://github.com/jambuai/gpu4agents/blob/main/SERVING.md) | Serve supported models via OpenAI-compatible APIs. |
-| [Fine-tune a model without a local GPU](https://github.com/jambuai/gpu4agents/blob/main/JOBS.md) | Execute your training code remotely and retrieve artifacts. |
-| [Process a stream of video or audio jobs](https://github.com/jambuai/gpu4agents/blob/main/QUEUE.md) | Run recurring jobs on a bounded GPU pool with retries. |
+| Workload | Examples | Output |
+| --- | --- | --- |
+| Language and multimodal | Qwen, Llama, Qwen-VL, LLaVA | Coding, evaluations, document and image understanding |
+| Image and video generation | FLUX, SDXL, Wan, HunyuanVideo | Storyboards, product images, generated clips, image-to-video |
+| Audio and speech | Whisper, compatible TTS models | SRT/VTT subtitles, translated transcripts, narration |
+| Detection, segmentation and tracking | YOLO, RT-DETR, SAM 2 | Object detection, masks, tracking and rotoscoping |
+| Pose, depth and 3D | ViTPose, RTMPose, Depth Anything, TRELLIS | Keypoints, motion analysis, depth maps and 3D assets |
+| Embeddings and retrieval | BGE, Sentence Transformers | Semantic search, RAG and document indexing |
+| Rendering and processing | Blender, FFmpeg with CUDA | Rendering, transcoding and GPU batch processing |
+| Training and general GPU compute | PyTorch, JAX, your CUDA code | Fine-tuning, simulations, benchmarks and custom computations |
+
+Examples illustrate workload families. Use compatible model endpoints, custom services, or your own GPU jobs.
+
+[Model serving](https://github.com/jambuai/gpu4agents/blob/main/SERVING.md) · [GPU jobs](https://github.com/jambuai/gpu4agents/blob/main/JOBS.md) · [Job queues](https://github.com/jambuai/gpu4agents/blob/main/QUEUE.md)
 
 ## Install
 
@@ -27,6 +34,21 @@ gpu login
 If your shell already aliases `gpu`, use `gpu4agents login`.
 
 Or use the [agent-specific installer](https://gpu4agents.jambu.ai/#install) for Claude Code, Codex, Gemini CLI and Cursor.
+
+To launch Claude Code Standalone, with Claude Code already installed:
+
+```bash
+gpu init --model Qwen/Qwen2.5-7B-Instruct --claude
+gpu validate
+gpu offers
+```
+
+Review the offers and configured budget, then run:
+
+```bash
+gpu setup
+gpu claude
+```
 
 ## Features
 

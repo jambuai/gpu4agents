@@ -12,7 +12,35 @@ integration. Connect your own GPU provider in a terminal with `gpu login`.
 Installation and offer discovery do not rent a machine. Review each workload's
 configuration, price and limits before approving a rental.
 
+## Claude Code Standalone
+
+Use your installed Claude Code with a compatible independently hosted chat model.
+After connecting a provider account, initialize a project:
+
+```bash
+gpu init --model Qwen/Qwen2.5-7B-Instruct --claude
+gpu validate
+gpu offers
+```
+
+Review offers and budget before renting. Once approved:
+
+```bash
+gpu setup
+gpu claude
+```
+
+The launcher configures Claude Code to use the project's model and local
+gateway. The gateway maintains separate project routes and adapts protocol
+when needed. Select a model with appropriate tool-call support and context
+length for the coding task. Other clients may use compatible model endpoints
+when they allow configurable URLs and support the endpoint protocol.
+
+[Portuguese runbook](RUNBOOK.md)
+
 ## Run a GPU experiment with your coding agent
+
+This mode keeps the agent's current model. GPU for Agents is available as a tool through the skill, MCP and CLI.
 
 **Example:** compare two models against 50 test prompts using Claude Code, Codex,
 Gemini CLI or Cursor. Once the agent integration is installed, ask:
@@ -31,22 +59,7 @@ method and results depend on your test set and the agent's implementation.
 - [Agent integration](AGENTS.md)
 - [Sizing and benchmarking](#sizing-and-observability)
 
-## Claude Code Standalone
-
-This workflow uses the Claude Code client with a compatible independently hosted
-chat model. It is distinct from using the GPU for Agents skill to provision
-compute inside a normal coding-agent session.
-
-A single local gateway can serve multiple projects on separate routes and adapt
-the model protocol when needed. Provider-authenticated Claude sessions are a
-separate service with their own credentials, quota and permissions. vLLM and llama.cpp are supported serving engines. The model must have
-adequate tool-call support and context for the intended coding task. This is
-not a claim of model parity, universal model compatibility or unrestricted
-permissions.
-
-The [Portuguese runbook](RUNBOOK.md) walks through the user-directed launch
-sequence, installation, provider connection, sizing and shutdown. Use ordinary client permissions, review
-changes and test the resulting code.
+**Media example:** extract the audio from your video files, transcribe with Whisper, return SRT subtitles and release the compute after the task. The agent prepares the files and calls the model endpoint.
 
 ## Serve a model
 
@@ -54,6 +67,28 @@ Choose a model and its supported task. Chat and vision-language models can
 use vLLM; GGUF models can use llama.cpp; additional pipeline models can use the
 Hugging Face server or a custom server. Applications connect to the documented
 routes using their own client. Not every model exposes every route.
+
+![GPU workload families](../site/web/media/flow-coding-agents.svg)
+
+| Workload | Example models / tools | User-facing result |
+| --- | --- | --- |
+| Language and multimodal | Qwen, Llama, Qwen-VL, LLaVA | Coding, evaluations, document and image understanding |
+| Image and video generation | FLUX, SDXL, Wan, HunyuanVideo | Storyboards, product images, generated clips, image-to-video |
+| Audio and speech | Whisper, compatible TTS models | SRT/VTT subtitles, translated transcripts, narration |
+| Detection, segmentation and tracking | YOLO, RT-DETR, SAM 2 | Object detection, masks, tracking and rotoscoping |
+| Pose, depth and 3D | ViTPose, RTMPose, Depth Anything, TRELLIS | Keypoints, motion analysis, depth maps and 3D assets |
+| Embeddings and retrieval | BGE, Sentence Transformers | Semantic search, RAG and document indexing |
+| Rendering and processing | Blender, FFmpeg with CUDA | Rendering, transcoding and GPU batch processing |
+| Training and general GPU compute | PyTorch, JAX, your CUDA code | Fine-tuning, simulations, benchmarks and custom computations |
+
+![Example media production workflow](../site/web/media/flow-applications.svg)
+
+The application or agent assembles the workflow from the stages it needs.
+Video generation, pose estimation, tracking, segmentation and other specialized
+pipelines can run as user-supplied jobs or as custom services when the built-in
+routes do not cover the task. The named model families are examples, not a
+certified compatibility matrix. Model selection, dependencies, licenses and
+available GPU memory determine what can run.
 
 - [Serving contract](../SERVING.md)
 - [Application integration](INTEGRATION.md)

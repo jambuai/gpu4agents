@@ -7,7 +7,10 @@
   <meta name="description" content="How GPU for Agents works: integration, usage, contracts, protocols, the watchdog, the data flow and the process flow, with diagrams." />
   <meta property="og:title" content="GPU for Agents: documentation" />
   <meta property="og:description" content="Integration, contracts, protocols, the watchdog and the data flow, with diagrams and real numbers." />
-  <meta property="og:image" content="https://gpu4agents.jambu.ai/media/poster.jpg" />
+  <meta property="og:image" content="https://gpu4agents.jambu.ai/media/brand/social.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="GPU for Agents by Jambu.ai, illustrated with an Amazonian electric eel." />
   <meta property="og:url" content="https://gpu4agents.jambu.ai/docs/" />
   <meta name="theme-color" content="#0A0F0B" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -35,7 +38,7 @@
     nav.top .in { display: flex; align-items: center; justify-content: space-between; height: 64px; padding: 0 var(--gutter); max-width: 1440px; margin: 0 auto; gap: 16px; }
     .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; font-size: 19px; letter-spacing: -0.02em; color: var(--ink); }
     .logo:hover { color: var(--ink); }
-    .logo svg { width: 30px; height: 30px; }
+    .logo img { width: 30px; height: 30px; flex: none; }
     .logo .tag { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--leaf); border: 1px solid var(--line); padding: 2px 8px; border-radius: 999px; letter-spacing: .08em; }
     nav.top ul { display: flex; gap: 24px; list-style: none; font-size: 15px; }
     nav.top ul a { text-decoration: none; color: var(--muted); } nav.top ul a:hover { color: var(--ink); }
@@ -188,7 +191,7 @@
   <nav class="top" aria-label="Main">
     <div class="in">
       <a class="logo" href="/" aria-label="GPU for Agents home">
-        <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="15" r="10" fill="#5CBF3A"/><path d="M50 74 C 24 72 8 52 10 32 C 32 32 50 48 50 74 Z" fill="#5CBF3A"/><path d="M50 74 C 54 50 70 34 92 32 C 92 54 74 72 50 74 Z" fill="#B4E06C"/><path d="M50 74 V 92 M50 80 C 40 80 30 78 20 70 M50 80 C 60 80 70 78 80 70" stroke="#5CBF3A" stroke-width="5" fill="none" stroke-linecap="round"/></svg>
+        <img src="/media/brand/icon.svg" alt="" width="30" height="30" />
         GPU for Agents <span class="tag">DOCS</span>
       </a>
       <ul>
@@ -247,13 +250,16 @@
         <p class="sub">The same control plane manages compute for four different workloads. Install once, connect a provider account and review the project's price and limits before provisioning.</p>
         <img src="/media/platform.svg" alt="GPU for Agents platform and workload profiles" width="1040" height="608" style="display:block;max-width:100%;height:auto;margin:20px 0;border-radius:16px" />
         <div class="grid3">
-          <div class="card em" id="standalone"><h4>Claude Code Standalone</h4><p>Use a compatible independently hosted open-weights model with the existing Claude Code client. The local gateway maintains project-specific routes and adapts protocol when needed. Separate provider-authenticated sessions remain subject to the provider's normal permissions and billing.</p><p><a href="https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#claude-code-standalone">Standalone workflow guide</a></p></div>
-          <div class="card em"><h4>Model serving</h4><p>Chat, vision-language, voice, image, embeddings and custom services, subject to the runtime and model's supported routes.</p><p><a href="#serving">Serving reference</a></p></div>
+          <div class="card em" id="standalone"><h4>Claude Code Standalone</h4><p>After initializing a compatible model with <code>gpu init --model &lt;repo&gt; --claude</code>, review the offers and budget, provision with <code>gpu setup</code>, then launch with <code>gpu claude</code>. The launcher configures the installed client and project-specific gateway.</p><p><a href="https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#claude-code-standalone">Standalone workflow guide</a></p></div>
+          <div class="card em"><h4>Model serving</h4><p>Language, image, audio, vision pipelines and embeddings via compatible APIs; custom servers and GPU jobs cover specialized video, pose, tracking, 3D, rendering and general CUDA workloads.</p><p><a href="#serving">Serving reference</a></p></div>
           <div class="card em"><h4>GPU jobs</h4><p>Execute a program on rented compute and retrieve completed output artifacts.</p><p><a href="#jobs">Job reference</a></p></div>
           <div class="card em"><h4>GPU queues</h4><p>Run a bounded pool for recurring jobs, with verified outputs and retries after machine loss.</p><p><a href="#queue">Queue reference</a></p></div>
           <div class="card em"><h4>Lifecycle and dashboard</h4><p>Track boot progress, request load and instance costs; monitor or reconcile the project with the provider and live lifecycle policy.</p><p><a href="#lifecycle">Lifecycle reference</a></p></div>
           <div class="card em"><h4>Connect your provider</h4><p>Use built-in Vast.ai, RunPod or Lambda adapters; review a custom adapter for other providers.</p><p><a href="#providers">Provider reference</a></p></div>
         </div>
+        <h3>GPU workload examples</h3>
+        <a href="/media/flow-coding-agents.svg"><img src="/media/flow-coding-agents.svg" alt="GPU workload map showing twelve model and compute families, from language models to video, vision, pose, 3D and CUDA." width="1080" height="694" style="display:block;max-width:100%;height:auto;margin:20px 0;border-radius:16px" loading="lazy" /></a>
+        <p>The examples are not a closed catalog. Choose a compatible built-in endpoint, custom server or remote GPU job for the model and runtime you need.</p>
         <h3 id="sizing">Sizing and performance</h3>
         <img src="/media/sizing.svg" alt="Requirements, recommendation, provision and real measured performance" width="1040" height="312" style="display:block;max-width:100%;height:auto;margin:20px 0;border-radius:16px" loading="lazy" />
         <div class="tbl"><table>
@@ -715,7 +721,7 @@ Paste your key here and press Enter (it stays hidden):</pre></div>
       <!-- ================= AGENTS ================= -->
       <section class="doc" id="agents">
         <h2><span class="n">10</span>Integrating a coding agent</h2>
-        <p class="sub">The agent gets two things: a skill that teaches it the rules, and a local MCP server that exposes the <code>gpu</code> commands as tools.</p>
+        <p class="sub">Keep the agent's current model and give it a skill plus a local MCP server that exposes <code>gpu</code> infrastructure commands as tools. This differs from <a href="#standalone">Claude Code Standalone</a>, which changes the inference endpoint.</p>
         <div class="tbl"><table>
           <tr><th>Agent</th><th>Skill</th><th>MCP server</th></tr>
           <tr><td>Claude Code</td><td><code>.claude/skills/gpu4agents/</code></td><td><code>.mcp.json</code>, or user scope with <code>--global</code></td></tr>
@@ -778,15 +784,15 @@ conn = ensure_gpu()
       <!-- ================= SERVING ================= -->
       <section class="doc" id="serving">
         <h2><span class="n">12</span>Serving models</h2>
-        <p class="sub"><code>gpu init --model &lt;repo&gt;</code> reads the Hugging Face model card and picks the engine and the OpenAI routes. Any OpenAI client works unchanged.</p>
+        <p class="sub"><code>gpu init --model &lt;repo&gt;</code> reads the Hugging Face model card and selects the engine and routes. Compatible OpenAI clients can call the supported tasks. For specialized video, pose, segmentation, tracking, 3D or general GPU workloads, use <a href="#jobs">remote jobs</a> or a custom server when the built-in API does not cover the task.</p>
         <div class="tbl"><table>
           <tr><th>The model</th><th>Engine</th><th>Routes</th></tr>
-          <tr><td>chat, vision-language</td><td><code>vllm</code></td><td><code>/v1/chat/completions</code> (with tools) · <code>/v1/completions</code> · <code>/v1/responses</code></td></tr>
-          <tr><td>images (diffusers)</td><td><code>hf</code></td><td><code>/v1/images/generations</code></td></tr>
+          <tr><td>chat, vision-language (e.g. Qwen, Llama)</td><td><code>vllm</code></td><td><code>/v1/chat/completions</code> (with tools) · <code>/v1/completions</code> · <code>/v1/responses</code></td></tr>
+          <tr><td>images (e.g. SDXL, FLUX)</td><td><code>hf</code></td><td><code>/v1/images/generations</code></td></tr>
           <tr><td>voice</td><td><code>hf</code></td><td><code>/v1/audio/speech</code></td></tr>
-          <tr><td>transcription</td><td><code>hf</code></td><td><code>/v1/audio/transcriptions</code> · <code>/v1/audio/translations</code></td></tr>
+          <tr><td>transcription (e.g. Whisper)</td><td><code>hf</code></td><td><code>/v1/audio/transcriptions</code> · <code>/v1/audio/translations</code></td></tr>
           <tr><td>embeddings</td><td><code>hf</code></td><td><code>/v1/embeddings</code></td></tr>
-          <tr><td>any other pipeline (detection, depth, …)</td><td><code>hf</code></td><td><code>/v1/pipeline</code></td></tr>
+          <tr><td>compatible pipeline (detection, segmentation, depth, classification, …)</td><td><code>hf</code></td><td><code>/v1/pipeline</code></td></tr>
           <tr><td>a model none of these load</td><td><code>custom</code></td><td>yours, from a server the agent writes</td></tr>
           <tr><td>no server, only jobs</td><td><code>none</code></td><td>none</td></tr>
         </table></div>

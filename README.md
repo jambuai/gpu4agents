@@ -1,35 +1,59 @@
 # GPU for Agents
 
-**GPU infrastructure for AI agents and applications.**
+<p align="center">
+  <img src="site/web/media/brand/banner.png" alt="GPU for Agents — GPU infrastructure for AI agents and applications, by Jambu.ai Applied Intelligence Lab. An illustrated poraquê, the Amazonian electric eel, represents the product." width="100%" />
+</p>
 
-**Bring your own models. Run GPU workloads. Control the lifecycle.**
+**Run Claude Code with your own model. Give your agents access to GPU compute.**
 
-Give your coding agent access to cloud GPUs, run Claude Code with a compatible model you host, or serve models and execute jobs from your application. GPU for Agents manages the compute in your own provider account.
+Provision cloud GPUs from your own provider account for language models, image and video generation, computer vision, speech, 3D, training or your own GPU code. Keep the agent you already use; GPU for Agents handles GPU selection, provisioning, monitoring and lifecycle.
 
 [![PyPI](https://img.shields.io/pypi/v/gpu4agents?color=5CBF3A&label=pypi)](https://pypi.org/project/gpu4agents/) [![Python versions](https://img.shields.io/pypi/pyversions/gpu4agents?color=5CBF3A)](https://pypi.org/project/gpu4agents/) [![CI](https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml/badge.svg)](https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-5CBF3A)](LICENSE)
 
 [Website](https://gpu4agents.jambu.ai) · [Documentation](https://gpu4agents.jambu.ai/docs/) · [Use cases](#use-cases) · [Get started](#get-started) · [Features](#features) · [Changelog](CHANGELOG.md)
 
-## Use cases
-
-| What you want to do | How GPU for Agents helps |
-| --- | --- |
-| **Compare two models on your own test set** | Ask Claude Code, Codex or another supported agent to provision GPUs, run your evaluation and collect results, using your account. [Guide](docs/AGENTS.md) |
-| **Run Claude Code with your own model** | Keep the Claude Code client and connect it to a compatible open-weights model hosted on a cloud GPU. [Guide](docs/WORKFLOWS.md#claude-code-standalone) |
-| **Size a GPU for long context and concurrent requests** | Specify context length and concurrency. Compare eligible GPUs, review runtime settings and measure actual throughput. [Guide](docs/WORKFLOWS.md#sizing-and-observability) |
-| **Add transcription or image generation to your app** | Deploy a supported model on your cloud GPU and connect your application through its OpenAI-compatible API. [Guide](SERVING.md) |
-| **Fine-tune a model without a local GPU** | Send your training script to a remote GPU. Stream logs and retrieve checkpoints and metrics when it finishes. [Guide](JOBS.md) |
-| **Process a stream of video or audio jobs** | Submit independent jobs to a bounded GPU pool. Retry failed jobs, retrieve verified outputs and scale down as demand falls. [Guide](QUEUE.md) |
-
-**Why GPU for Agents?** Use your own cloud GPU account without manually provisioning a machine for every workload. Review pricing before renting, track the workload, and automatically retire eligible idle compute.
-
-### How it works
+## Two ways to use GPU for Agents
 
 <p align="center">
-  <a href="docs/AGENTS.md"><img src="site/web/media/flow-coding-agents.svg" alt="Coding agent requests an experiment; GPU4Agents helps approve an offer, provision and run, collect results and release compute." width="280" /></a>
-  <a href="docs/WORKFLOWS.md#claude-code-standalone"><img src="site/web/media/flow-claude-standalone.svg" alt="Claude Code Standalone routes through the GPU4Agents local gateway to a compatible open-weights model on your cloud GPU." width="280" /></a>
-  <a href="docs/INTEGRATION.md"><img src="site/web/media/flow-applications.svg" alt="An app uses GPU4Agents to manage model APIs, individual GPU jobs or a bounded pool; inference requests go directly to the model endpoint." width="280" /></a>
+  <a href="docs/WORKFLOWS.md#claude-code-standalone"><img src="site/web/media/flow-claude-standalone.svg" alt="gpu claude launches Claude Code Standalone, connected through a local gateway to your independently hosted compatible model." width="400" /></a>
+  <a href="docs/AGENTS.md"><img src="site/web/media/flow-agent-tool.svg" alt="Your agent keeps its existing model and uses GPU for Agents for supported model APIs, custom servers, GPU jobs and queues." width="400" /></a>
 </p>
+
+| | |
+| --- | --- |
+| **Claude Code Standalone** | Choose a compatible model, provision its GPU and launch Claude Code with `gpu claude`. The launcher configures the model and gateway for you. |
+| **GPU as a tool** | Keep your agent's current model. Give Claude Code, Codex, Gemini CLI or Cursor the tools to manage GPUs, serve specialized models, run jobs and retrieve results. |
+
+Other clients can connect to a hosted model if they support its endpoint protocol and configurable base URL. Applications can use the same infrastructure via the [CLI and model APIs](docs/INTEGRATION.md).
+
+## Use cases
+
+<p align="center">
+  <a href="site/web/media/flow-coding-agents.svg"><img src="site/web/media/flow-coding-agents.svg" alt="GPU4Agents workload map: language, multimodal, image, video, audio, detection, tracking, segmentation, pose, depth, 3D, embeddings, rendering, training and custom CUDA workloads." width="100%" /></a>
+</p>
+
+| Workload | Example models / tools | What you can build |
+| --- | --- | --- |
+| Language and multimodal | Qwen, Llama, Qwen-VL, LLaVA | Coding, evaluations, document and image understanding. [Serving](SERVING.md) |
+| Image and video generation | FLUX, SDXL, Wan, HunyuanVideo | Storyboards, product images, generated clips, image-to-video. [Serving](SERVING.md) · [Jobs](JOBS.md) |
+| Audio and speech | Whisper, compatible TTS models | SRT/VTT subtitles, translated transcripts, narration. [Serving](SERVING.md) |
+| Detection, segmentation and tracking | YOLO, RT-DETR, SAM 2 | Object detection, masks, tracking and rotoscoping. [Pipelines](SERVING.md) · [Jobs](JOBS.md) |
+| Pose, depth and 3D | ViTPose, RTMPose, Depth Anything, TRELLIS | Keypoints, motion analysis, depth maps and 3D assets. [Jobs](JOBS.md) · [Custom servers](SERVING.md#4-your-own-server-runtimeengine-custom) |
+| Embeddings and retrieval | BGE, Sentence Transformers | Semantic search, RAG and document indexing. [Serving](SERVING.md) |
+| Rendering and processing | Blender, FFmpeg with CUDA | Rendering, transcoding and GPU batch processing. [Jobs](JOBS.md) |
+| Training and general GPU compute | PyTorch, JAX, your CUDA code | Fine-tuning, simulations, benchmarks and custom computations. [Jobs](JOBS.md) · [Queues](QUEUE.md) |
+
+Use supported model APIs, write a custom server for a specialized model, or run your own GPU program as a remote job. The examples illustrate workload families, not a fixed model catalog; choose a compatible runtime and dependencies for the GPU you select.
+
+### Example: video production
+
+<p align="center">
+  <img src="site/web/media/flow-applications.svg" alt="GPU-powered video production: subtitles, object tracking, pose estimation, segmentation, generated images and clips, voice synthesis, rendering and transcoding." width="850" />
+</p>
+
+Your agent or application defines the pipeline. GPU for Agents supplies the compute, model endpoints, job execution, artifacts and queue management. A video workflow can analyze existing footage as well as generate new content. Specialized pipelines (for example, Wan or ViTPose) can run through user-supplied jobs or custom servers.
+
+**Why GPU for Agents?** Rent the right GPU for each task in your own account. Review pricing before renting, track the workload and automatically retire eligible idle compute.
 
 <details>
 <summary>Platform architecture</summary>
@@ -69,24 +93,43 @@ gpu login
 
 If your shell already aliases `gpu`, use `gpu4agents login`. Installation and offer discovery do not rent compute. After connecting your account, choose a use case above.
 
-### Try it with your coding agent
+### Launch Claude Code Standalone
+
+With Claude Code installed and your GPU account connected:
+
+```bash
+gpu init --model Qwen/Qwen2.5-7B-Instruct --claude
+gpu validate
+gpu offers
+```
+
+Review the offers and configured budget before renting:
+
+```bash
+gpu setup
+gpu claude
+```
+
+Choose a model with suitable tool-call support and context length. See the [standalone guide](docs/WORKFLOWS.md#claude-code-standalone) and [runbook (pt-BR)](docs/RUNBOOK.md).
+
+### Give your agent a GPU task
 
 After installing the agent integration and restarting your agent, give it a real task:
 
 ```text
-Compare Qwen 7B and Llama 8B on my 50 test prompts.
+Extract the audio from my videos and transcribe it with Whisper.
 Find a suitable GPU and show me the price before renting.
-Report the evaluation results and release the compute when finished.
+Return SRT subtitles and release the compute when finished.
 ```
 
-Your agent can build the evaluation, use GPU for Agents for infrastructure, and return the results. [Standalone runbook (pt-BR)](docs/RUNBOOK.md) · [All workflow guides](docs/WORKFLOWS.md).
+Your agent keeps its existing model, builds the workflow and uses GPU for Agents for infrastructure. [All workflow guides](docs/WORKFLOWS.md).
 
 ## Features
 
 | Feature | What it gives you |
 | --- | --- |
 | **Models & agents** | |
-| [Claude Code Standalone](docs/WORKFLOWS.md#claude-code-standalone) | Run compatible open-weights models with the Claude Code client. |
+| [Claude Code Standalone](docs/WORKFLOWS.md#claude-code-standalone) | Launch the Claude Code client against your compatible hosted model with `gpu claude`. |
 | [Agent integration](docs/AGENTS.md) | Skills and MCP for Claude Code, Codex, Gemini CLI and Cursor. |
 | [Model serving](SERVING.md) | Expose chat, vision, image, audio and embedding APIs. |
 | [Multiple runtimes & services](SERVING.md) | vLLM, llama.cpp, Hugging Face and custom services; co-host when capacity permits. |
@@ -97,7 +140,7 @@ Your agent can build the evaluation, use GPU for Agents for infrastructure, and 
 | [Runtime recommendations](docs/WORKFLOWS.md#sizing-and-observability) | Review compatible FP8, MTP and hybrid-model settings before provisioning. |
 | [Endpoint benchmarks](docs/WORKFLOWS.md#sizing-and-observability) | Measure actual throughput on the GPU you provisioned. |
 | **GPU execution** | |
-| [Remote jobs](JOBS.md) | Run training, rendering or batch processing; stream logs and retrieve artifacts. |
+| [Remote jobs](JOBS.md) | Run training, video generation, rendering or batch processing; stream logs and retrieve artifacts. |
 | [Elastic job queues](QUEUE.md) | Manage bounded pools with job retries and verified outputs. |
 | [Application integration](docs/INTEGRATION.md) | Use documented JSON CLI output and model endpoints in your own app. |
 | **Lifecycle & operations** | |

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="362" viewBox="0 0 420 362" role="img" aria-labelledby="title desc">
+<title id="title">Give your agent GPU tools</title><desc id="desc">A supported agent keeps its existing model and uses GPU for Agents via skill and MCP, or an application calls the CLI. GPU for Agents provisions specialized model endpoints and runs GPU jobs. Choose supported model APIs, custom model servers or GPU jobs and queues.</desc>
+<defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#8DA391"/></marker></defs>
+<rect x="0.75" y="0.75" width="418.5" height="360.5" rx="15" fill="#0A0F0B" stroke="#354A3A" stroke-width="1.3"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="210" y="29" fill="#ECF2E8" font-size="19" font-weight="700" text-anchor="middle">Give your agent GPU tools</text>
+
+<rect x="26" y="45" width="368" height="53" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
+<text x="210" y="65" fill="#ECF2E8" font-size="13" font-weight="700" text-anchor="middle">Claude Code · Codex · Gemini CLI · Cursor</text>
+<text x="210" y="83" fill="#B6C5B6" font-size="12" font-weight="400" text-anchor="middle">Agent keeps its own model</text>
+<path d="M210 98V115" fill="none" stroke="#8DA391" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="36" y="119" width="348" height="47" rx="9" fill="#1D3A24" stroke="#5CBF3A" stroke-width="1.3"/>
+<text x="210" y="137" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">GPU4Agents</text>
+<text x="210" y="154" fill="#B6C5B6" font-size="12" font-weight="400" text-anchor="middle">Skill + MCP · or application CLI</text>
+<path d="M210 166V181" fill="none" stroke="#8DA391" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="20" y="187" width="380" height="34" rx="12" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><text x="210" y="209" fill="#ECF2E8" font-size="14" font-weight="700" text-anchor="middle">Supported model APIs</text><rect x="20" y="228" width="380" height="34" rx="12" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><text x="210" y="250" fill="#ECF2E8" font-size="14" font-weight="700" text-anchor="middle">Custom model servers</text><rect x="20" y="269" width="380" height="34" rx="12" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><text x="210" y="291" fill="#ECF2E8" font-size="14" font-weight="700" text-anchor="middle">GPU jobs &amp; queues</text><text x="210" y="331" fill="#B4E06C" font-size="13" font-weight="700" text-anchor="middle">Provision the compute your workflow needs</text><text x="210" y="347" fill="#B6C5B6" font-size="11" font-weight="400" text-anchor="middle">Text · image · video · vision · CUDA and more</text></g></svg>

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">GPU for Agents — Jambu.ai</title>
+  <desc id="desc">GPU infrastructure for AI agents and applications, represented by an illustrated Amazonian electric eel.</desc>
+  <defs>
+    <radialGradient id="habitat" cx="67%" cy="62%" r="70%"><stop stop-color="#203822"/><stop offset=".58" stop-color="#111912"/><stop offset="1" stop-color="#0A0F0B"/></radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#9CAA9D" stroke-opacity=".075" stroke-width="1"/></pattern>
+  </defs>
+  <rect width="1200" height="630" fill="url(#habitat)"/>
+  <rect x="570" width="630" height="630" fill="url(#grid)"/>
+  <g transform="translate(56 42) scale(.43)">
+    <circle cx="50" cy="15" r="10" fill="#5CBF3A"/>
+    <path d="M50 74 C 24 72 8 52 10 32 C 32 32 50 48 50 74 Z" fill="#5CBF3A"/>
+    <path d="M50 74 C 54 50 70 34 92 32 C 92 54 74 72 50 74 Z" fill="#B4E06C"/>
+    <path d="M50 74 V 92 M50 80 C 40 80 30 78 20 70 M50 80 C 60 80 70 78 80 70" stroke="#5CBF3A" stroke-width="5" fill="none" stroke-linecap="round"/>
+  </g>
+  <g font-family="Bricolage Grotesque, Space Grotesk, Arial, sans-serif">
+    <text x="106" y="73" fill="#ECF2E8" font-size="27" font-weight="700">Jambu.ai</text>
+    <text x="56" y="180" fill="#ECF2E8" font-size="86" font-weight="700" letter-spacing="-4">GPU for <tspan fill="#B4E06C">Agents</tspan></text>
+    <text x="58" y="228" fill="#ECF2E8" font-size="28">GPU infrastructure for AI agents and applications.</text>
+  </g>
+  <g font-family="JetBrains Mono, DM Mono, monospace">
+    <text x="236" y="72" fill="#9CAA9D" font-size="14" letter-spacing="1.1">APPLIED INTELLIGENCE LAB</text>
+    <text x="1140" y="72" fill="#9CAA9D" font-size="14" text-anchor="end" letter-spacing="1.1">AMAZON · BRAZIL</text>
+    <text x="1139" y="574" fill="#B4E06C" font-size="18" text-anchor="end">PORAQUÊ / ELECTRIC EEL</text>
+    <text x="1139" y="601" fill="#9CAA9D" font-size="14" text-anchor="end" font-style="italic">Electrophorus voltai</text>
+  </g>
+  <path d="M56 254H1140M56 546H1140" stroke="#354A3A" stroke-width="1" stroke-dasharray="4 7"/>
+  <image x="160" y="267" width="978" height="277" xlink:href="poraque.png" preserveAspectRatio="xMidYMid meet"/>
+  <path d="M56 574H110" stroke="#5CBF3A" stroke-width="4" stroke-linecap="round"/>
+  <rect x="1" y="1" width="1198" height="628" fill="none" stroke="#354A3A" stroke-width="2"/>
+</svg>
