@@ -237,7 +237,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 - **`gpu status` says when it could not ask the provider.** It showed the cached `ready` and a frozen cost as if current; it now prints a red `STALE` line, and `--json` has `reconciled: false`, `stale_reason` and `last_seen`.
 
 ### Documentation
-- **Engineering dossier** ([docs/engineering/dossier.md](docs/engineering/dossier.md)): how each part works (providers, setup and serving, the watchdog and cost caps, jobs and the queue, the agent surfaces), the design decisions, what failed and what changed, the known limits, and where to start reading the code. Every statement cites the lines of code that back it, at a pinned commit. It is linked from the README, the docs site and `llms.txt`.
+- **Engineering documentation**: added an engineering dossier covering the implementation at that release. For the current public component overview and reference links, see [Architecture](docs/ARCHITECTURE.md).
 - **The docs now say what the code does where the dossier found they did not.**
   - CONFIG.md: `max_lifetime` counts from the session start, so a restart gets a new lease; `max_session_cost_usd` applies only after `/identify` delivers the price and not to pool machines; `health.interval` is clamped to 30 s; `trust_remote_code`, `served_name` and `dtype` say which engines honour them; `ssh_counts_as_activity` is marked as having no effect.
   - README and the docs site: changing `model.id` swaps the model in place only with `hf` and `custom`; `vllm` and `llama` need `gpu setup --recreate`.

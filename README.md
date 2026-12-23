@@ -166,6 +166,8 @@ Built-in GPU providers: **Vast.ai · RunPod · Lambda**. Connect your own accoun
 
 ## Documentation
 
+[Documentation index](docs/README.md) · [Architecture](docs/ARCHITECTURE.md)
+
 [Installation](INSTALL.md) · [Workflows](docs/WORKFLOWS.md) · [Model selection](docs/CHOOSING_A_MODEL.md) · [Configuration](docs/CONFIG.md) · [CLI reference](docs/USAGE.md) · [Application integration](docs/INTEGRATION.md) · [Lifecycle](docs/LIFECYCLE.md) · [Changelog](CHANGELOG.md)
 
 Performance recommendations are estimates; measure the actual workload. Provider compute and storage billing depend on the provider. Review the configured limits and prices before renting.

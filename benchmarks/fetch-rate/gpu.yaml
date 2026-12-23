@@ -1,4 +1,4 @@
-# The weight-fetch benchmark (docs/engineering/fast-provisioning.md).
+# The weight-fetch benchmark (benchmarks/fetch-rate/README.md).
 # A jobs-only machine on the same vLLM image setup uses on Vast, so the
 # "server's own download" case runs the huggingface_hub vLLM really ships.
 gpu_runtime:

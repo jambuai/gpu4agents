@@ -18,3 +18,8 @@ node_modules/
 
 # Cloudflare wrangler cache
 .wrangler/
+
+# Local internal notes and generated implementation plans (not public docs)
+/docs/engineering/
+/docs/handoff/
+/docs/superpowers/

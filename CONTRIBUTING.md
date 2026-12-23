@@ -15,6 +15,17 @@ Do not add a second console script. One command, in `pyproject.toml`:
 gpu = "gpu4agents.cli.main:main"
 ```
 
+## Documentation
+
+Keep public documentation focused on durable product behavior, usage,
+architecture, extension contracts, reproducible benchmarks and contribution
+guidance. Use the [documentation index](docs/README.md) to place updates.
+
+Draft implementation plans, agent handoffs, operational working notes and
+internal decision records belong in a private workspace, not the public
+repository. An ignored file is not an access-control mechanism; do not commit
+credentials or confidential material.
+
 ## Setup
 
 ```bash

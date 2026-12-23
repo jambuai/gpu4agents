@@ -1,6 +1,6 @@
 # Weight-fetch benchmark
 
-Measures how fast a rented Vast machine gets model weights from Hugging Face: with `gpu4agents/watchdog/fetch_ext.py`, and with the downloads vLLM and llama.cpp do on their own. It backs the numbers in [docs/engineering/fast-provisioning.md](../../docs/engineering/fast-provisioning.md).
+Measures how fast a rented Vast machine gets model weights from Hugging Face: with `gpu4agents/watchdog/fetch_ext.py`, and with the downloads vLLM and llama.cpp do on their own. The measured results below are linked from the [configuration reference](../../docs/CONFIG.md).
 
 ```bash
 cp ../../gpu4agents/watchdog/fetch_ext.py .   # the job imports it
