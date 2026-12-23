@@ -24,6 +24,8 @@ The named models are examples. Bring any model or GPU program compatible with yo
 
 [Model serving](https://github.com/jambuai/gpu4agents/blob/main/SERVING.md) · [GPU jobs](https://github.com/jambuai/gpu4agents/blob/main/JOBS.md) · [Job queues](https://github.com/jambuai/gpu4agents/blob/main/QUEUE.md)
 
+**Cybersecurity and security research:** use Claude Code Standalone with a compatible independently hosted model for secure code review, vulnerability triage, security log analysis and remediation tests in authorized environments. [Workflow guide](https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#cybersecurity-and-security-research)
+
 ## Install
 
 ```bash

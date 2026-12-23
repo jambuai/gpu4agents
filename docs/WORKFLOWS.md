@@ -38,6 +38,17 @@ when they allow configurable URLs and support the endpoint protocol.
 
 [Portuguese runbook](RUNBOOK.md)
 
+### Cybersecurity and security research
+
+Use the independently hosted model for secure code review, vulnerability triage,
+security log analysis and remediation regression tests. Select models using
+security-task evaluations and keep execution scoped to authorized systems
+or isolated lab environments. Review generated findings and patches before use.
+[Pentest Harness](https://github.com/jambuai/pentest-harness) is a companion
+Jambu.ai research prototype; it is separate from the GPU runtime and optional.
+
+![Security research workflow](../site/web/media/flow-security-research.svg)
+
 ## Run a GPU experiment with your coding agent
 
 This mode keeps the agent's current model. GPU for Agents is available as a tool through the skill, MCP and CLI.

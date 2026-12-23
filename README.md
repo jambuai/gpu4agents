@@ -53,6 +53,16 @@ Use supported model APIs, write a custom server for a specialized model, or run 
 
 Your agent or application defines the pipeline. GPU for Agents supplies the compute, model endpoints, job execution, artifacts and queue management. A video workflow can analyze existing footage as well as generate new content. Specialized pipelines (for example, Wan or ViTPose) can run through user-supplied jobs or custom servers.
 
+### Cybersecurity & security research
+
+<p align="center">
+  <img src="site/web/media/flow-security-research.svg" alt="GPU4Agents provisions a chosen compatible model for Claude Code Standalone, supporting authorized security engineering and isolated research." width="850" />
+</p>
+
+Run Claude Code Standalone against an independently hosted, compatible open-weight model for your team's security engineering workflow. Select and evaluate the model for secure code review, vulnerability triage, security log analysis and remediation regression tests. Use your own GPU provider account and keep the laboratory scope, data access and permissions under your control.
+
+**Jambu.ai ecosystem:** [Pentest Harness](https://github.com/jambuai/pentest-harness) is a companion research prototype for authorized, isolated security assessments. GPU4Agents supplies model infrastructure; the harness defines the research environment. [Standalone workflow](docs/WORKFLOWS.md#claude-code-standalone).
+
 **Why GPU for Agents?** Rent the right GPU for each task in your own account. Review pricing before renting, track the workload and automatically retire eligible idle compute.
 
 <details>
