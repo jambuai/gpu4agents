@@ -1,29 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="400" height="278" viewBox="0 0 400 278" role="img" aria-labelledby="title desc">
-  <title id="title">GPU-powered coding agents</title>
-  <desc id="desc">A coding agent requests an experiment. GPU for Agents helps it review and approve an offer, provision a GPU and run the workload, collect results, and release compute when finished.</desc>
-  <defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6Z" fill="#8DA391"/></marker></defs>
-  <rect x="0.75" y="0.75" width="398.5" height="276.5" rx="15" fill="#0A0F0B" stroke="#354A3A" stroke-width="1.5"/>
-  <g font-family="Arial, Helvetica, sans-serif">
-    <text x="200" y="27" font-size="18" font-weight="700" fill="#ECF2E8" text-anchor="middle">GPU-powered coding agents</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="362" viewBox="0 0 420 362" role="img" aria-labelledby="title desc">
+<title id="title">Give your agent GPU tools</title><desc id="desc">A supported agent keeps its existing model and uses GPU for Agents via skill and MCP, or an application calls the CLI. GPU for Agents provisions specialized model endpoints and runs GPU jobs. Text, images and audio use supported serving routes; video generation is an example of a user-provided job or custom server.</desc>
+<defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#8DA391"/></marker></defs>
+<rect x="0.75" y="0.75" width="418.5" height="360.5" rx="15" fill="#0A0F0B" stroke="#354A3A" stroke-width="1.3"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="210" y="29" fill="#ECF2E8" font-size="19" font-weight="700" text-anchor="middle">Give your agent GPU tools</text>
 
-    <rect x="44" y="42" width="312" height="44" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
-    <text x="200" y="60" font-size="13" font-weight="700" fill="#ECF2E8" text-anchor="middle">Claude Code · Codex · Gemini CLI · Cursor</text>
-    <text x="200" y="76" font-size="12" font-weight="400" fill="#B6C5B6" text-anchor="middle">Run an experiment on a GPU</text>
-    <path d="M200 86V99" stroke="#8DA391" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#arrow)"/>
-    <rect x="78" y="103" width="244" height="42" rx="9" fill="#1D3A24" stroke="#5CBF3A" stroke-width="1.3"/>
-    <text x="200" y="121" font-size="16" font-weight="700" fill="#B4E06C" text-anchor="middle">GPU4Agents</text>
-    <text x="200" y="136" font-size="12" font-weight="400" fill="#B6C5B6" text-anchor="middle">Skill + MCP + CLI</text>
-    <path d="M200 145V154H70V163" stroke="#8DA391" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#arrow)"/>
-    <rect x="14" y="166" width="112" height="38" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
-    <text x="70" y="189" font-size="12" font-weight="700" fill="#ECF2E8" text-anchor="middle">Approve offer</text>
-    <path d="M126 185H140" stroke="#8DA391" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#arrow)"/>
-    <rect x="144" y="166" width="112" height="38" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
-    <text x="200" y="189" font-size="12" font-weight="700" fill="#ECF2E8" text-anchor="middle">Provision &amp; run</text>
-    <path d="M256 185H270" stroke="#8DA391" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#arrow)"/>
-    <rect x="274" y="166" width="112" height="38" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
-    <text x="330" y="189" font-size="12" font-weight="700" fill="#ECF2E8" text-anchor="middle">Get results</text>
-    <path d="M330 204V216H200V226" stroke="#8DA391" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#arrow)"/>
-    <rect x="100" y="229" width="200" height="32" rx="9" fill="#1D3A24" stroke="#5CBF3A" stroke-width="1.3"/>
-    <text x="200" y="249" font-size="13" font-weight="700" fill="#B4E06C" text-anchor="middle">Release compute</text>
-  </g>
+<rect x="26" y="45" width="368" height="53" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
+<text x="210" y="65" fill="#ECF2E8" font-size="13" font-weight="700" text-anchor="middle">Claude Code · Codex · Gemini CLI · Cursor</text>
+<text x="210" y="83" fill="#B6C5B6" font-size="12" font-weight="400" text-anchor="middle">Agent keeps its own model</text>
+<path d="M210 98V115" fill="none" stroke="#8DA391" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="36" y="119" width="348" height="47" rx="9" fill="#1D3A24" stroke="#5CBF3A" stroke-width="1.3"/>
+<text x="210" y="137" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">GPU4Agents</text>
+<text x="210" y="154" fill="#B6C5B6" font-size="12" font-weight="400" text-anchor="middle">Skill + MCP · or application CLI</text>
+<path d="M210 166V181" fill="none" stroke="#8DA391" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="20" y="187" width="186" height="55" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><g transform="translate(30 200)" fill="none" stroke="#5CBF3A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4H25V22H4Z M8 9H21M8 13H19M8 17H16"/></g><text x="71" y="209" fill="#ECF2E8" font-size="14" font-weight="700" text-anchor="start">Text &amp; vision</text><text x="71" y="227" fill="#B6C5B6" font-size="12" font-weight="400" text-anchor="start">Qwen · Llama</text>
+<rect x="214" y="187" width="186" height="55" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><g transform="translate(224 200)" fill="none" stroke="#5CBF3A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="24" height="22" rx="3"/><circle cx="10" cy="9" r="2"/><path d="M4 22L13 13L18 18L22 14L26 19"/></g><text x="265" y="209" fill="#ECF2E8" font-size="14" font-weight="700" text-anchor="start">Image</text><text x="265" y="227" fill="#B6C5B6" font-size="12" font-weight="400" text-anchor="start">SDXL · FLUX</text>
+<rect x="20" y="249" width="186" height="55" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><g transform="translate(30 262)" fill="none" stroke="#5CBF3A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14H6M8 9V19M13 4V24M18 7V21M23 11V17M27 14H29"/></g><text x="71" y="271" fill="#ECF2E8" font-size="14" font-weight="700" text-anchor="start">Audio</text><text x="71" y="289" fill="#B6C5B6" font-size="12" font-weight="400" text-anchor="start">Whisper · TTS</text>
+<rect x="214" y="249" width="186" height="55" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><g transform="translate(224 262)" fill="none" stroke="#5CBF3A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="24" height="19" rx="3"/><path d="M12 10L20 14.5L12 19Z"/></g><text x="265" y="271" fill="#ECF2E8" font-size="14" font-weight="700" text-anchor="start">Video</text><text x="265" y="289" fill="#B6C5B6" font-size="12" font-weight="400" text-anchor="start">Wan via GPU jobs</text>
+<text x="210" y="331" fill="#B4E06C" font-size="12" font-weight="700" text-anchor="middle">Serve model APIs · run GPU jobs · scale queues</text>
+<text x="210" y="347" fill="#B6C5B6" font-size="11" font-weight="400" text-anchor="middle">Video: your workload or custom server</text>
+</g>
 </svg>

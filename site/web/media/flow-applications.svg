@@ -1,31 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="400" height="278" viewBox="0 0 400 278" role="img" aria-labelledby="title desc">
-  <title id="title">GPU infrastructure for apps</title>
-  <desc id="desc">Your application uses the GPU for Agents CLI to manage model endpoints, GPU jobs, or a bounded GPU pool. Model inference requests go directly to the provisioned model endpoint. GPU for Agents provides provisioning, monitoring and lifecycle management.</desc>
-  <defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6Z" fill="#8DA391"/></marker></defs>
-  <rect x="0.75" y="0.75" width="398.5" height="276.5" rx="15" fill="#0A0F0B" stroke="#354A3A" stroke-width="1.5"/>
-  <g font-family="Arial, Helvetica, sans-serif">
-    <text x="200" y="27" font-size="18" font-weight="700" fill="#ECF2E8" text-anchor="middle">GPU infrastructure for apps</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="282" viewBox="0 0 1040 282" role="img" aria-labelledby="title desc">
+<title id="title">Example: video production with GPU resources</title><desc id="desc">An agent or application coordinates a media workflow. It uses GPU4Agents to deploy a Whisper transcription model, SDXL or FLUX image models, compatible voice models and user-supplied video generation or rendering jobs. A bounded queue can process repeated jobs and return artifacts; this is an example workflow, not a bundled editor.</desc>
+<defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#8DA391"/></marker></defs>
+<rect x="0.75" y="0.75" width="1038.5" height="280.5" rx="15" fill="#0A0F0B" stroke="#354A3A" stroke-width="1.3"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="520" y="29" fill="#ECF2E8" font-size="19" font-weight="700" text-anchor="middle">Example: video production with GPU resources</text>
 
-    <rect x="58" y="42" width="284" height="44" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
-    <text x="200" y="61" font-size="15" font-weight="700" fill="#ECF2E8" text-anchor="middle">Your application</text>
-    <text x="200" y="77" font-size="12" font-weight="400" fill="#B6C5B6" text-anchor="middle">Request compute via CLI</text>
-    <path d="M200 86V99" stroke="#8DA391" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#arrow)"/>
-    <rect x="78" y="103" width="244" height="42" rx="9" fill="#1D3A24" stroke="#5CBF3A" stroke-width="1.3"/>
-    <text x="200" y="121" font-size="16" font-weight="700" fill="#B4E06C" text-anchor="middle">GPU4Agents</text>
-    <text x="200" y="136" font-size="12" font-weight="400" fill="#B6C5B6" text-anchor="middle">Provision · monitor · retire</text>
-    <path d="M200 145V155H70V165" stroke="#8DA391" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#arrow)"/>
-    <path d="M200 145V165" stroke="#8DA391" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#arrow)"/>
-    <path d="M200 155H330V165" stroke="#8DA391" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none" marker-end="url(#arrow)"/>
-    <rect x="14" y="168" width="112" height="54" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
-    <text x="70" y="189" font-size="14" font-weight="700" fill="#ECF2E8" text-anchor="middle">Model API</text>
-    <text x="70" y="207" font-size="12" font-weight="400" fill="#B6C5B6" text-anchor="middle">Inference</text>
-    <rect x="144" y="168" width="112" height="54" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
-    <text x="200" y="189" font-size="14" font-weight="700" fill="#ECF2E8" text-anchor="middle">GPU job</text>
-    <text x="200" y="207" font-size="12" font-weight="400" fill="#B6C5B6" text-anchor="middle">Training</text>
-    <rect x="274" y="168" width="112" height="54" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
-    <text x="330" y="189" font-size="14" font-weight="700" fill="#ECF2E8" text-anchor="middle">GPU pool</text>
-    <text x="330" y="207" font-size="12" font-weight="400" fill="#B6C5B6" text-anchor="middle">Batch jobs</text>
-    <text x="200" y="244" font-size="12" font-weight="700" fill="#B4E06C" text-anchor="middle">Apps call model endpoints directly.</text>
-    <text x="200" y="260" font-size="11" font-weight="400" fill="#B6C5B6" text-anchor="middle">Lifecycle controls apply to each workload.</text>
-  </g>
+<rect x="32" y="44" width="976" height="35" rx="9" fill="#1D3A24" stroke="#5CBF3A" stroke-width="1.3"/>
+<text x="520" y="67" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Your agent or app coordinates the pipeline · GPU4Agents manages the compute</text>
+<rect x="32" y="100" width="232" height="112" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><g transform="translate(44 112)" fill="none" stroke="#5CBF3A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14H6M8 9V19M13 4V24M18 7V21M23 11V17M27 14H29"/></g><text x="84" y="130" fill="#ECF2E8" font-size="17" font-weight="700" text-anchor="start">Transcribe</text><text x="148" y="164" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Whisper</text><text x="148" y="190" fill="#B6C5B6" font-size="14" font-weight="400" text-anchor="middle">SRT / VTT captions</text><path d="M264 156H276" fill="none" stroke="#8DA391" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="280" y="100" width="232" height="112" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><g transform="translate(292 112)" fill="none" stroke="#5CBF3A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="24" height="22" rx="3"/><circle cx="10" cy="9" r="2"/><path d="M4 22L13 13L18 18L22 14L26 19"/></g><text x="332" y="130" fill="#ECF2E8" font-size="17" font-weight="700" text-anchor="start">Create visuals</text><text x="396" y="164" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">SDXL · FLUX</text><text x="396" y="190" fill="#B6C5B6" font-size="14" font-weight="400" text-anchor="middle">Thumbnails / images</text><path d="M512 156H524" fill="none" stroke="#8DA391" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="528" y="100" width="232" height="112" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><g transform="translate(540 112)" fill="none" stroke="#5CBF3A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14H6M8 9V19M13 4V24M18 7V21M23 11V17M27 14H29"/></g><text x="580" y="130" fill="#ECF2E8" font-size="17" font-weight="700" text-anchor="start">Generate voice</text><text x="644" y="164" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Supported TTS</text><text x="644" y="190" fill="#B6C5B6" font-size="14" font-weight="400" text-anchor="middle">Narration audio</text><path d="M760 156H772" fill="none" stroke="#8DA391" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="776" y="100" width="232" height="112" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/><g transform="translate(788 112)" fill="none" stroke="#5CBF3A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="24" height="19" rx="3"/><path d="M12 10L20 14.5L12 19Z"/></g><text x="828" y="130" fill="#ECF2E8" font-size="17" font-weight="700" text-anchor="start">Generate / render</text><text x="892" y="164" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Video jobs</text><text x="892" y="190" fill="#B6C5B6" font-size="14" font-weight="400" text-anchor="middle">MP4 / output files</text>
+<rect x="32" y="228" width="976" height="35" rx="9" fill="#172219" stroke="#354A3A" stroke-width="1.3"/>
+<text x="520" y="250" fill="#B6C5B6" font-size="16" font-weight="700" text-anchor="middle">Repeat jobs in a bounded GPU pool · collect artifacts · retire eligible idle compute</text>
+</g>
 </svg>
