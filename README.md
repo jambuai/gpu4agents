@@ -23,9 +23,22 @@ Give your coding agent access to cloud GPUs, run Claude Code with a compatible m
 
 **Why GPU for Agents?** Use your own cloud GPU account without manually provisioning a machine for every workload. Review pricing before renting, track the workload, and automatically retire eligible idle compute.
 
+### How it works
+
+<p align="center">
+  <a href="docs/AGENTS.md"><img src="site/web/media/flow-coding-agents.svg" alt="Coding agent requests an experiment; GPU4Agents helps approve an offer, provision and run, collect results and release compute." width="280" /></a>
+  <a href="docs/WORKFLOWS.md#claude-code-standalone"><img src="site/web/media/flow-claude-standalone.svg" alt="Claude Code Standalone routes through the GPU4Agents local gateway to a compatible open-weights model on your cloud GPU." width="280" /></a>
+  <a href="docs/INTEGRATION.md"><img src="site/web/media/flow-applications.svg" alt="An app uses GPU4Agents to manage model APIs, individual GPU jobs or a bounded pool; inference requests go directly to the model endpoint." width="280" /></a>
+</p>
+
+<details>
+<summary>Platform architecture</summary>
+
 <p align="center">
   <img src="site/web/media/platform.svg" alt="GPU for Agents connects agents, apps and terminals to GPU providers for standalone Claude Code, model serving, jobs and queues." width="850" />
 </p>
+
+</details>
 
 ## Get started
 

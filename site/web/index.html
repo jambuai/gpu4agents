@@ -98,6 +98,12 @@
     .workflow-card p { font-size: 17px; color: var(--muted); }
     .workflow-card .link { margin-top: auto; font-size: 15px; font-weight: 650; color: var(--lime); }
     .workflow-card .symbol { width: 32px; height: 32px; color: var(--leaf); }
+    .flow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-top: 24px; }
+    .flow-card { display: block; border-radius: 15px; transition: box-shadow .2s; }
+    .flow-card:hover { box-shadow: 0 0 0 1px var(--leaf); }
+    .flow-card img { display: block; width: 100%; height: auto; border-radius: 15px; }
+    .architecture-details { margin-top: 16px; }
+    .architecture-details .architecture { border: 0; margin: 0; }
     .architecture { margin-top: 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--ground-2); padding: 16px; }
     .architecture img, .diagram img { display: block; width: 100%; height: auto; }
     .architecture figcaption { font-size: 15px; color: var(--muted); text-align: center; margin-top: 10px; }
@@ -219,7 +225,15 @@
         <a class="workflow-card" href="/docs/#jobs"><svg class="symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v14H3z M8 7V3h8v4 M8 14h8"/></svg><h3>Fine-tune a model without a local GPU</h3><p>Send your training script to a remote GPU. Stream logs and retrieve checkpoints and metrics when it finishes.</p><span class="link">GPU jobs guide &rarr;</span></a>
         <a class="workflow-card" href="/docs/#queue"><svg class="symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="14" height="4" rx="1"/><rect x="3" y="16" width="10" height="4" rx="1"/></svg><h3>Process a stream of video or audio jobs</h3><p>Submit independent jobs to a bounded GPU pool. Retry failed jobs, retrieve verified outputs and scale down as demand falls.</p><span class="link">GPU queue guide &rarr;</span></a>
       </div>
-      <figure class="architecture" id="how"><img src="/media/platform.svg" alt="Agents, applications and terminals connect to GPU for Agents, which coordinates GPU providers, workload execution and lifecycle policies." loading="lazy" /><figcaption>One integration for model serving, standalone coding, remote jobs and queues. GPU selection, provisioning, monitoring and idle retirement are shared.</figcaption></figure>
+      <div class="flow-grid" aria-label="How GPU for Agents works">
+        <a class="flow-card" href="/docs/#agents"><img src="/media/flow-coding-agents.svg" alt="Coding agent requests an experiment; GPU4Agents helps approve an offer, provision and run, collect results and release compute." width="400" height="278" loading="lazy" /></a>
+        <a class="flow-card" href="/docs/#standalone"><img src="/media/flow-claude-standalone.svg" alt="Claude Code Standalone routes through the GPU4Agents local gateway to a compatible open-weights model on your cloud GPU." width="400" height="278" loading="lazy" /></a>
+        <a class="flow-card" href="/docs/#apps"><img src="/media/flow-applications.svg" alt="An app uses GPU4Agents to manage model APIs, individual GPU jobs or a bounded pool; inference requests go directly to the model endpoint." width="400" height="278" loading="lazy" /></a>
+      </div>
+      <details class="architecture-details" id="how">
+        <summary>Platform architecture</summary>
+        <figure class="architecture"><img src="/media/platform.svg" alt="Agents, applications and terminals connect to GPU for Agents, which coordinates GPU providers, workload execution and lifecycle policies." loading="lazy" /><figcaption>One integration for model serving, standalone coding, remote jobs and queues. GPU selection, provisioning, monitoring and idle retirement are shared.</figcaption></figure>
+      </details>
       <span id="pillars"></span>
     </div>
   </section>
