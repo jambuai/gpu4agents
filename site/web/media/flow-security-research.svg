@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="256" viewBox="0 0 1040 256" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="303" viewBox="0 0 1040 303" role="img" aria-labelledby="title desc">
   <title id="title">Cybersecurity and security research</title>
   <desc id="desc">GPU4Agents provisions a compatible model in the user's GPU provider account. Claude Code Standalone uses that independently hosted model for authorized security engineering and isolated research. Example outcomes include code review, vulnerability triage, analysis of security logs, and remediation tests.</desc>
   <defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#8DA391"/></marker></defs>
-  <rect x=".75" y=".75" width="1038.5" height="254.5" rx="15" fill="#0A0F0B" stroke="#354A3A" stroke-width="1.3"/>
+  <rect x=".75" y=".75" width="1038.5" height="301.5" rx="15" fill="#0A0F0B" stroke="#354A3A" stroke-width="1.3"/>
   <g font-family="Arial, Helvetica, sans-serif">
     <rect x="24" y="20" width="992" height="36" rx="9" fill="#1D3A24" stroke="#5CBF3A"/>
     <text x="520" y="43" fill="#B4E06C" font-size="18" font-weight="700" text-anchor="middle">Cybersecurity &amp; security research · authorized environments</text>
@@ -25,5 +25,7 @@
     <rect x="274" y="192" width="242" height="43" rx="9" fill="#172219" stroke="#354A3A"/><text x="395" y="218" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Vulnerability triage</text>
     <rect x="524" y="192" width="242" height="43" rx="9" fill="#172219" stroke="#354A3A"/><text x="645" y="218" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Security log analysis</text>
     <rect x="774" y="192" width="242" height="43" rx="9" fill="#172219" stroke="#354A3A"/><text x="895" y="218" fill="#B4E06C" font-size="16" font-weight="700" text-anchor="middle">Remediation tests</text>
+      <rect x="24" y="245" width="992" height="37" rx="9" fill="#172219" stroke="#354A3A"/>
+    <text x="520" y="269" fill="#B6C5B6" font-size="15" font-weight="700" text-anchor="middle">Example external tools: Semgrep · Trivy · OSV-Scanner · OpenSSF Scorecard</text>
   </g>
 </svg>

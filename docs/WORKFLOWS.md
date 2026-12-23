@@ -49,6 +49,29 @@ Jambu.ai research prototype; it is separate from the GPU runtime and optional.
 
 ![Security research workflow](../site/web/media/flow-security-research.svg)
 
+#### Security tooling and research landscape
+
+GPU for Agents manages inference infrastructure, not the security toolchain.
+For authorized repositories and environments, established tools supply evidence
+that an agent can help review, prioritize and remediate.
+
+| External project | Security engineering use | Published interface |
+| --- | --- | --- |
+| [Semgrep](https://docs.semgrep.dev/) | Static analysis and AppSec findings | AppSec Platform [MCP documentation](https://semgrep.dev/blog/2026/semgrep-mcp-server/); requires appropriate account and permissions |
+| [Trivy](https://trivy.dev/) | Infrastructure configuration and container security checks | CLI |
+| [OSV-Scanner](https://google.github.io/osv-scanner/) | Known dependency vulnerabilities | CLI and Go library |
+| [OpenSSF Scorecard](https://github.com/ossf/scorecard) | Evidence of software supply-chain security practices | CLI, structured results and CI integration |
+
+**Agentic security research references:** Decepticon documents interfaces for
+external coding agents. ARTEX is another published example of multi-agent
+security research architecture; its original public project was discontinued
+following reports of misuse ([Reuters, October 2026](https://www.reuters.com/world/china/chinese-developer-makes-artex-ai-agent-closed-source-after-korean-bank-hack-2026-10-09/)).
+These are landscape references, not bundled or validated GPU4Agents integrations.
+
+Evaluate model quality, tool permissions, scope enforcement and evidence
+integrity independently. Independent inference does not grant authority to
+act on a system or remove the need to review actions and findings.
+
 ## Run a GPU experiment with your coding agent
 
 This mode keeps the agent's current model. GPU for Agents is available as a tool through the skill, MCP and CLI.
