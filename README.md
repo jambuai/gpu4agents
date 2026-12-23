@@ -1,219 +1,120 @@
-<p align="center">
-  <a href="https://gpu4agents.jambu.ai">
-    <img src="docs/assets/banner.png" alt="GPU for Agents: your agent rents the GPU it needs, on its own. You pay only while it works." width="100%">
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://pypi.org/project/gpu4agents/"><img src="https://img.shields.io/pypi/v/gpu4agents?color=5CBF3A&label=pypi" alt="PyPI"></a>
-  <a href="https://pypi.org/project/gpu4agents/"><img src="https://img.shields.io/pypi/pyversions/gpu4agents?color=5CBF3A" alt="Python versions"></a>
-  <a href="https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml"><img src="https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5CBF3A" alt="MIT license"></a>
-</p>
-
-<p align="center">
-  <a href="https://gpu4agents.jambu.ai">Website</a> ·
-  <a href="https://gpu4agents.jambu.ai/#video">1-minute video</a> ·
-  <a href="docs/AGENTS.md">Agents guide</a> ·
-  <a href="https://github.com/jambuai/gpu4agents/wiki">Wiki</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
-</p>
-
 # GPU for Agents
 
-**Your agent rents the GPU it needs, on its own.**
-**You pay only while it works: we watch every machine and shut down the idle ones.**
+**GPU infrastructure for AI agents and applications.**
 
-Ask Claude Code, Codex, Gemini CLI or Cursor to "compare Qwen 7B and Llama 8B on these 50 prompts". The agent finds a GPU under your budget, serves the model with vLLM behind an OpenAI-compatible API, and runs the experiment. A watchdog on the machine shuts it down after `idle_timeout` (15 minutes by default) with nothing using it, even if the agent forgot, the chat closed or your laptop is asleep.
+**Bring your own models. Run GPU workloads. Control the lifecycle.**
 
-The agent installs it from one pasted line. A skill and local MCP tools (`gpu_offers`, `gpu_setup`, `gpu_run`, `gpu_status`, `gpu_destroy`, ...) cover the whole lifecycle, and the skill tells the agent to show you the price and ask before renting. Budgets, a maximum lifetime and an account-wide sweep catch anything left behind. Apps in any language get the endpoint from `gpu --json setup`.
+Give your coding agent access to cloud GPUs, run Claude Code with a compatible model you host, or serve models and execute jobs from your application. GPU for Agents manages the compute in your own provider account.
 
-Vast.ai, RunPod and Lambda are built in. Any other GPU provider takes one adapter file, and your agent can write it: see [Use any GPU provider](#use-any-gpu-provider).
+[![PyPI](https://img.shields.io/pypi/v/gpu4agents?color=5CBF3A&label=pypi)](https://pypi.org/project/gpu4agents/) [![Python versions](https://img.shields.io/pypi/pyversions/gpu4agents?color=5CBF3A)](https://pypi.org/project/gpu4agents/) [![CI](https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml/badge.svg)](https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-5CBF3A)](LICENSE)
 
-## Installation
+[Website](https://gpu4agents.jambu.ai) · [Documentation](https://gpu4agents.jambu.ai/docs/) · [Use cases](#use-cases) · [Get started](#get-started) · [Features](#features) · [Changelog](CHANGELOG.md)
 
-The quickest way works in every agent. Paste this, naming the agent you use:
+## Use cases
 
-```text
-Set up GPU for Agents for me. I'm using Claude Code. Fetch https://gpu4agents.jambu.ai/install.md with curl and follow its steps.
-```
+| What you want to do | How GPU for Agents helps |
+| --- | --- |
+| **Compare two models on your own test set** | Ask Claude Code, Codex or another supported agent to provision GPUs, run your evaluation and collect results, using your account. [Guide](docs/AGENTS.md) |
+| **Run Claude Code with your own model** | Keep the Claude Code client and connect it to a compatible open-weights model hosted on a cloud GPU. [Guide](docs/WORKFLOWS.md#claude-code-standalone) |
+| **Size a GPU for long context and concurrent requests** | Specify context length and concurrency. Compare eligible GPUs, review runtime settings and measure actual throughput. [Guide](docs/WORKFLOWS.md#sizing-and-observability) |
+| **Add transcription or image generation to your app** | Deploy a supported model on your cloud GPU and connect your application through its OpenAI-compatible API. [Guide](SERVING.md) |
+| **Fine-tune a model without a local GPU** | Send your training script to a remote GPU. Stream logs and retrieve checkpoints and metrics when it finishes. [Guide](JOBS.md) |
+| **Process a stream of video or audio jobs** | Submit independent jobs to a bounded GPU pool. Retry failed jobs, retrieve verified outputs and scale down as demand falls. [Guide](QUEUE.md) |
 
-The agent installs the `gpu` command (with [uv](https://docs.astral.sh/uv/), which brings its own Python), the `gpu4agents` skill and the `gpu` MCP tools. It rents nothing.
+**Why GPU for Agents?** Use your own cloud GPU account without manually provisioning a machine for every workload. Review pricing before renting, track the workload, and automatically retire eligible idle compute.
 
-You can also install the skill the way your agent installs other skills. The skill installs the `gpu` command the first time it runs.
+### How it works
 
-### Claude Code
+<p align="center">
+  <a href="docs/AGENTS.md"><img src="site/web/media/flow-coding-agents.svg" alt="Coding agent requests an experiment; GPU4Agents helps approve an offer, provision and run, collect results and release compute." width="280" /></a>
+  <a href="docs/WORKFLOWS.md#claude-code-standalone"><img src="site/web/media/flow-claude-standalone.svg" alt="Claude Code Standalone routes through the GPU4Agents local gateway to a compatible open-weights model on your cloud GPU." width="280" /></a>
+  <a href="docs/INTEGRATION.md"><img src="site/web/media/flow-applications.svg" alt="An app uses GPU4Agents to manage model APIs, individual GPU jobs or a bounded pool; inference requests go directly to the model endpoint." width="280" /></a>
+</p>
+
+<details>
+<summary>Platform architecture</summary>
+
+<p align="center">
+  <img src="site/web/media/platform.svg" alt="GPU for Agents connects agents, apps and terminals to GPU providers for standalone Claude Code, model serving, jobs and queues." width="850" />
+</p>
+
+</details>
+
+## Get started
+
+### Install
+
+| Use your agent | Use your terminal |
+| --- | --- |
+| [Claude Code · Codex · Gemini CLI · Cursor](https://gpu4agents.jambu.ai/#install) | `uv tool install gpu4agents` |
+
+To add the native plugin to Claude Code, run these in Claude Code (the CLI is installed separately):
 
 ```text
 /plugin marketplace add jambuai/gpu4agents
 /plugin install gpu4agents@gpu4agents
 ```
 
-On Claude Code 2.1.275 or newer, one line does both: `/plugin install gpu4agents --marketplace jambuai/gpu4agents`.
-
-### Codex
+Alternatively, use the [shell installer](INSTALL.md) to install the CLI and configure integrations:
 
 ```bash
-npx skills add jambuai/gpu4agents --global --agent codex
+curl -fsSL https://gpu4agents.jambu.ai/install.sh | sh
 ```
 
-### Gemini CLI, Cursor and other agents
+### Connect and run
 
 ```bash
-npx skills add jambuai/gpu4agents --global --agent '*'
+gpu login
 ```
 
-This installs the skill for every agent the [Skills CLI](https://skills.sh) supports. Leave off `--global` to install it only in the current project.
+If your shell already aliases `gpu`, use `gpu4agents login`. Installation and offer discovery do not rent compute. After connecting your account, choose a use case above.
 
-### Claude.ai and Claude Desktop
+### Try it with your coding agent
 
-Download [`gpu4agents-skill.zip`](https://github.com/jambuai/gpu4agents/releases/latest/download/gpu4agents-skill.zip) and upload it under Settings > Capabilities > Skills.
-
-### From a terminal
-
-```bash
-curl -fsSL https://gpu4agents.jambu.ai/install.sh | sh              # uv, Python and gpu, then every agent it finds
-uv tool install gpu4agents && gpu agent install -t auto --global    # the same, by hand
-```
-
-## Connect a GPU provider
-
-Run this in your own terminal, so the agent never sees the key:
-
-```bash
-gpu login                     # pick Vast.ai, RunPod or Lambda; it walks you through the account and the key
-gpu login --provider lambda   # go straight to one provider (also one you added an adapter for)
-gpu login --check             # which account gpu finds, and its balance
-```
-
-`gpu login` checks the key with the provider, then saves it in `~/.gpu/credentials` (mode 600). Keys in the environment or a project `.env` work too. They never go in `gpu.yaml`.
-
-Restart the agent and ask for an experiment. See [Letting a coding agent rent GPUs](docs/AGENTS.md).
-
-## Run your own code on the GPU
-
-Serving a model is one use. A **job** is any program: training a LoRA, generating images or audio with an open model, a batch over a dataset, a CUDA benchmark. The agent writes the code in a directory, and `gpu` uploads it, runs it on the rented machine, streams the log and brings back whatever it wrote to `$JAMBU_OUTPUT_DIR`. The machine stays up while the job runs and stops by itself after it ends.
-
-```bash
-gpu init --jobs --min-vram-gb 24          # a machine that runs jobs, no model server
-gpu job run -- python train.py --epochs 3 # upload, run, follow, download to gpu-outputs/<job id>/
-gpu job status                            # state, exit code, time, cost
-```
-
-To have the agent write one, paste:
+After installing the agent integration and restarting your agent, give it a real task:
 
 ```text
-Write this as a GPU for Agents job and run it. Fetch https://gpu4agents.jambu.ai/jobs.md with curl and follow its contract.
+Compare Qwen 7B and Llama 8B on my 50 test prompts.
+Find a suitable GPU and show me the price before renting.
+Report the evaluation results and release the compute when finished.
 ```
 
-[JOBS.md](JOBS.md) has the contract: the directory, `gpujob.yaml`, the environment a job gets, and the rules its code follows.
+Your agent can build the evaluation, use GPU for Agents for infrastructure, and return the results. [Standalone runbook (pt-BR)](docs/RUNBOOK.md) · [All workflow guides](docs/WORKFLOWS.md).
 
-## Queue mode
+## Features
 
-For an application that sends jobs over the day, `gpu queue submit` puts a job directory in a queue and a coordinator (`gpu queue run`) opens and closes machines for it, retries a job on another machine when one dies, and keeps its verified outputs, within the machine and hourly-spend caps you set. It works with any provider, and the queue can be a local file or Redis. See [QUEUE.md](QUEUE.md).
+| Feature | What it gives you |
+| --- | --- |
+| **Models & agents** | |
+| [Claude Code Standalone](docs/WORKFLOWS.md#claude-code-standalone) | Run compatible open-weights models with the Claude Code client. |
+| [Agent integration](docs/AGENTS.md) | Skills and MCP for Claude Code, Codex, Gemini CLI and Cursor. |
+| [Model serving](SERVING.md) | Expose chat, vision, image, audio and embedding APIs. |
+| [Multiple runtimes & services](SERVING.md) | vLLM, llama.cpp, Hugging Face and custom services; co-host when capacity permits. |
+| [Multi-project gateway](docs/WORKFLOWS.md#claude-code-standalone) | Keep a stable local route for each model-backed project. |
+| **GPU selection & performance** | |
+| [Provider discovery](PROVIDERS.md) | Compare eligible GPU offers across connected providers. |
+| [Workload-aware sizing](docs/WORKFLOWS.md#sizing-and-observability) | Estimate VRAM and decode speed from model, context and concurrency. |
+| [Runtime recommendations](docs/WORKFLOWS.md#sizing-and-observability) | Review compatible FP8, MTP and hybrid-model settings before provisioning. |
+| [Endpoint benchmarks](docs/WORKFLOWS.md#sizing-and-observability) | Measure actual throughput on the GPU you provisioned. |
+| **GPU execution** | |
+| [Remote jobs](JOBS.md) | Run training, rendering or batch processing; stream logs and retrieve artifacts. |
+| [Elastic job queues](QUEUE.md) | Manage bounded pools with job retries and verified outputs. |
+| [Application integration](docs/INTEGRATION.md) | Use documented JSON CLI output and model endpoints in your own app. |
+| **Lifecycle & operations** | |
+| [Budget & lifetime policy](docs/LIFECYCLE.md) | Configure hourly and session limits, idle timeout and maximum lifetime. |
+| [Automatic idle retirement](docs/LIFECYCLE.md) | On-machine watchdog manages eligible idle GPUs; active workloads and bounded leases are recognized. |
+| [Provisioning progress](docs/USAGE.md) | Track boot stages, estimated readiness and health. |
+| [Dashboard & live load](docs/USAGE.md) | Inspect serving requests, instance state, costs and provider operations. |
+| [Policy sync & account inventory](docs/USAGE.md) | Reconcile running policies, track machines and review orphan cleanup. |
 
-## Serve any model
+Built-in GPU providers: **Vast.ai · RunPod · Lambda**. Connect your own account; add other providers through the [adapter contract](PROVIDERS.md).
 
-Give `gpu` a Hugging Face model id and it serves it behind the OpenAI API shapes, whatever the model does. It reads the model card: chat and vision-language models run on vLLM; image, voice, transcription, embedding and other pipeline models run on gpu's own server. Any OpenAI client then works unchanged.
+## Documentation
 
-```bash
-gpu init --model stabilityai/sd-turbo      # text-to-image -> /v1/images/generations
-gpu init --model openai/whisper-large-v3   # speech recognition -> /v1/audio/transcriptions
-gpu init --model BAAI/bge-m3               # embeddings -> /v1/embeddings
-gpu setup && eval "$(gpu env)"             # OPENAI_BASE_URL, OPENAI_API_KEY, JAMBU_MODEL_ID
-```
+[Installation](INSTALL.md) · [Workflows](docs/WORKFLOWS.md) · [Model selection](docs/CHOOSING_A_MODEL.md) · [Configuration](docs/CONFIG.md) · [CLI reference](docs/USAGE.md) · [Application integration](docs/INTEGRATION.md) · [Lifecycle](docs/LIFECYCLE.md) · [Changelog](CHANGELOG.md)
 
-Requests count as activity, so the machine stays up while clients call it and stops by itself once they stop. With the `hf` and `custom` engines, pointing `model.id` at another model and running `gpu setup` again swaps the model on the same GPU, with no new rental. With `vllm` and `llama` the model is fixed when the machine is created, so a new `model.id` needs `gpu setup --recreate`, which replaces the machine. When no built-in server can load a model, `gpu init --engine custom` writes a small server for the agent to fill in, and gpu runs it the same way. [SERVING.md](SERVING.md) has the contract, the routes and the limits.
+Performance recommendations are estimates; measure the actual workload. Provider compute and storage billing depend on the provider. Review the configured limits and prices before renting.
 
-## Use any GPU provider
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE) · [Jambu.ai](https://jambu.ai)
 
-`gpu` talks to providers through a small contract: find offers, rent, report status, stop, destroy, and two calls the watchdog makes from the machine to shut itself down. Vast.ai, RunPod and Lambda ship with it. For anything else, such as CoreWeave, Paperspace or your company's cluster, paste this into your agent:
-
-```text
-Add <provider> to GPU for Agents. Fetch https://gpu4agents.jambu.ai/providers.md with curl and follow its steps.
-```
-
-The agent runs `gpu providers new <name>`, fills in the adapter from the provider's API docs, checks it with `gpu validate` and `gpu offers`, and asks you before a test rental. The adapter is one file in your project, selected in `gpu.yaml`:
-
-```yaml
-gpu_runtime:
-  provider:
-    name: acme
-    plugin: ./gpu_providers/acme.py:AcmeProvider
-```
-
-To reuse an adapter across projects, publish it as a package with a `gpu4agents.providers` entry point. The watchdog, budgets, CLI and MCP tools work the same with every provider. See [PROVIDERS.md](PROVIDERS.md) and [Adding a provider](docs/ADDING_A_PROVIDER.md).
-
-## Quickstart: from a shell or an app
-
-```bash
-gpu init --model Qwen/Qwen2.5-7B-Instruct
-gpu validate
-gpu offers                         # see prices, rent nothing
-gpu setup                          # rent, boot vLLM, wait until the model answers
-gpu run python experiment.py       # OPENAI_BASE_URL / OPENAI_API_KEY are set for the job
-gpu destroy                        # or walk away: the idle timeout does it
-```
-
-From an application in any language, `gpu --json setup` prints the endpoint as JSON. See [Integrating into an application](docs/INTEGRATION.md), with a ready TypeScript client.
-
-## Declare the limits
-
-```yaml
-# gpu.yaml (only the gpu_runtime key is read, so other Jambu tools can share the file)
-gpu_runtime:
-  provider: {name: vast}
-  model_profile: qwythos-9b
-  lifecycle:
-    idle_timeout: 15m          # the watchdog on the machine shuts it down
-    max_lifetime: 6h           # a hard ceiling, busy or not
-  budget:
-    max_hourly_cost_usd: 0.60  # offers above this are never rented
-    max_session_cost_usd: 5.00
-  health:
-    pull_stall_timeout: 10m    # a host whose image pull stalls is replaced
-```
-
-A full example is [`gpu.example.yaml`](gpu.example.yaml). `gpu ls` shows every machine billing in the account, and `gpu sweep --install-timer` guards every project on the machine and cleans up orphans. See [Keeping the account clean](docs/USAGE.md#keeping-the-account-clean).
-
-## Docs
-
-- [Claude Code on your own model, step by step (pt-BR)](docs/RUNBOOK.md)
-- [Letting a coding agent rent GPUs (Claude Code, Codex, Gemini CLI, Cursor, Claude Desktop)](docs/AGENTS.md)
-- [Integrating into an application (any language)](docs/INTEGRATION.md)
-- [Running your own code as a job](JOBS.md)
-- [Queue mode: jobs on a pool of GPUs](QUEUE.md)
-- [Commands, workloads, and agents](docs/USAGE.md)
-- [Every config field](docs/CONFIG.md)
-- [Choosing a model](docs/CHOOSING_A_MODEL.md)
-- [How shutdown works](docs/LIFECYCLE.md)
-- [Adding a provider](docs/ADDING_A_PROVIDER.md), and [the steps for an agent](PROVIDERS.md)
-- [Engineering dossier: how it works, what failed and what changed, known limits, each statement cited to the code](docs/engineering/dossier.md)
-
-## Coming from `jambu-gpu`
-
-The package was called `jambu-gpu` until 0.4.1. The code, the `gpu` command, the config file (`jambu.yaml` then, `gpu.yaml` now; both load) and the machines are the same:
-
-```bash
-pipx uninstall jambu-gpu && pipx install gpu4agents
-```
-
-Sweep timers installed by `jambu-gpu` keep working; `gpu sweep --install-timer` rewrites them for the new module.
-
-## Contributing
-
-Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately, as described in [SECURITY.md](SECURITY.md).
-
-## Author
-
-Created by [João Gabriel Lima](https://www.linkedin.com/in/joaogabriellima) at [Jambu.ai](https://jambu.ai).
-
-## License
-
-[MIT](LICENSE).
-
-<p align="center">
-  <a href="https://jambu.ai">
-    <img src="docs/assets/jambu-logo.jpg" alt="Jambu.ai, Applied Intelligence Lab" width="240">
-  </a>
-</p>
+Created by [João Gabriel Lima](https://www.linkedin.com/in/joaogabriellima).

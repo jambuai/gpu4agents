@@ -1,6 +1,6 @@
 {
   "name": "gpu4agents",
-  "description": "Your agent rents the GPU it needs, serves a model on it and runs the experiment. You pay only while it works.",
+  "description": "GPU infrastructure for AI agents and applications: model serving, GPU jobs, queues, and lifecycle management.",
   "version": "0.33.0",
   "author": {
     "name": "João Gabriel Lima",
