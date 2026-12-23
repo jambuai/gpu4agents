@@ -1,9 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" role="img" aria-labelledby="title desc">
-  <title id="title">GPU for Agents — poraquê</title>
-  <desc id="desc">An Amazonian electric eel silhouette in Jambu.ai leaf green and lime on dark green-black.</desc>
+  <title id="title">GPU for Agents — onça-pintada</title>
+  <desc id="desc">A stylized jaguar head in profile with a rounded ear, powerful jaw and rosette markings, in Jambu.ai leaf green and lime.</desc>
   <rect width="100" height="100" rx="22" fill="#0A0F0B"/>
-  <path d="M20 20C30 13 51 14 67 21C83 28 90 40 85 53C80 66 63 71 46 73C31 75 21 80 16 87C13 79 17 72 25 67C34 61 47 59 58 55C68 52 74 47 73 41C72 35 63 30 52 29C40 27 33 33 23 33C13 33 11 26 20 20Z" fill="#5CBF3A"/>
-  <path d="M34 64C44 60 54 58 63 54C71 51 77 46 77 39C84 49 79 60 67 66C58 70 50 71 45 73C31 75 21 80 16 87C18 76 25 69 34 64Z" fill="#B4E06C"/>
-  <circle cx="23" cy="23" r="2.8" fill="#0A0F0B"/>
-  <path d="M34 33C36 37 40 40 45 41C43 36 39 33 34 33Z" fill="#B4E06C"/>
+  <path d="M15 78C22 66 19 56 23 45C18 39 19 27 26 23C33 18 41 22 45 28C55 25 67 28 73 36L80 46L88 50Q92 54 86 61L78 65Q77 76 63 79L45 82L29 88Z" fill="#5CBF3A"/>
+  <path d="M45 28C55 25 67 28 73 36L80 46L88 50Q92 54 86 61L78 65Q77 76 63 79L45 82L54 72Q66 69 67 57L64 45Z" fill="#B4E06C"/>
+  <path d="M27 38Q22 31 28 27Q34 24 40 31L36 36Z" fill="#0A0F0B"/>
+  <path d="M66 43L76 45L70 50Q65 48 66 43Z" fill="#0A0F0B"/>
+  <path d="M80 47L88 50Q92 54 86 58L81 55Z" fill="#0A0F0B"/>
+  <path d="M81 59Q76 65 68 65M68 70Q75 70 78 65" stroke="#0A0F0B" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+  <g fill="none" stroke="#0A0F0B" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M38 44Q32 42 30 48Q30 53 36 54Q42 52 41 47"/>
+    <path d="M51 34Q46 32 45 38Q47 43 52 40Q55 37 51 34Z"/>
+    <path d="M51 57Q42 54 41 62Q41 68 47 70Q54 67 54 61"/>
+    <path d="M29 65Q23 62 24 69Q26 74 32 72"/>
+  </g>
+  <g fill="#0A0F0B"><circle cx="36" cy="48" r="1.5"/><circle cx="48" cy="62" r="1.5"/><circle cx="61" cy="36" r="2"/><circle cx="61" cy="55" r="2"/><circle cx="73" cy="58" r="1.2"/><circle cx="78" cy="57" r="1.2"/></g>
 </svg>
