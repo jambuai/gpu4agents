@@ -4,14 +4,18 @@
 
 Bring your own models. Run GPU workloads. Control the lifecycle.
 
-GPU for Agents connects AI coding agents, applications and terminals to your cloud GPU account through one open-source control plane.
+Give your coding agent access to cloud GPUs, or use the same infrastructure from your application. Provision, monitor and retire compute in your own GPU provider account.
 
-| Workflow | What you get |
+## Use cases
+
+| What you want to do | How it helps |
 | --- | --- |
-| Claude Code Standalone | Use the Claude Code client with a compatible model you host. |
-| Model serving | Deploy chat, vision, image, audio and embedding endpoints. |
-| GPU jobs | Execute remote workloads, stream logs and retrieve artifacts. |
-| GPU queues | Manage bounded GPU pools with retries and result verification. |
+| [Compare two models on your own test set](https://github.com/jambuai/gpu4agents/blob/main/docs/AGENTS.md) | Let your agent provision cloud GPUs and run the evaluation. |
+| [Run Claude Code with your own model](https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#claude-code-standalone) | Connect Claude Code Standalone to a compatible hosted model. |
+| [Size a GPU for long context and concurrent requests](https://github.com/jambuai/gpu4agents/blob/main/docs/WORKFLOWS.md#sizing-and-observability) | Compare memory and throughput estimates, then measure your running endpoint. |
+| [Add transcription or image generation to your app](https://github.com/jambuai/gpu4agents/blob/main/SERVING.md) | Serve supported models via OpenAI-compatible APIs. |
+| [Fine-tune a model without a local GPU](https://github.com/jambuai/gpu4agents/blob/main/JOBS.md) | Execute your training code remotely and retrieve artifacts. |
+| [Process a stream of video or audio jobs](https://github.com/jambuai/gpu4agents/blob/main/QUEUE.md) | Run recurring jobs on a bounded GPU pool with retries. |
 
 ## Install
 

@@ -4,24 +4,28 @@
 
 **Bring your own models. Run GPU workloads. Control the lifecycle.**
 
-One open-source control plane for your AI agent, application and cloud GPU account. Select the right GPU, provision your model or workload, measure its performance and manage the cost of running it.
+Give your coding agent access to cloud GPUs, run Claude Code with a compatible model you host, or serve models and execute jobs from your application. GPU for Agents manages the compute in your own provider account.
 
 [![PyPI](https://img.shields.io/pypi/v/gpu4agents?color=5CBF3A&label=pypi)](https://pypi.org/project/gpu4agents/) [![Python versions](https://img.shields.io/pypi/pyversions/gpu4agents?color=5CBF3A)](https://pypi.org/project/gpu4agents/) [![CI](https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml/badge.svg)](https://github.com/jambuai/gpu4agents/actions/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-5CBF3A)](LICENSE)
 
-[Website](https://gpu4agents.jambu.ai) · [Documentation](https://gpu4agents.jambu.ai/docs/) · [Features](#features) · [Get started](#get-started) · [Changelog](CHANGELOG.md)
+[Website](https://gpu4agents.jambu.ai) · [Documentation](https://gpu4agents.jambu.ai/docs/) · [Use cases](#use-cases) · [Get started](#get-started) · [Features](#features) · [Changelog](CHANGELOG.md)
+
+## Use cases
+
+| What you want to do | How GPU for Agents helps |
+| --- | --- |
+| **Compare two models on your own test set** | Ask Claude Code, Codex or another supported agent to provision GPUs, run your evaluation and collect results, using your account. [Guide](docs/AGENTS.md) |
+| **Run Claude Code with your own model** | Keep the Claude Code client and connect it to a compatible open-weights model hosted on a cloud GPU. [Guide](docs/WORKFLOWS.md#claude-code-standalone) |
+| **Size a GPU for long context and concurrent requests** | Specify context length and concurrency. Compare eligible GPUs, review runtime settings and measure actual throughput. [Guide](docs/WORKFLOWS.md#sizing-and-observability) |
+| **Add transcription or image generation to your app** | Deploy a supported model on your cloud GPU and connect your application through its OpenAI-compatible API. [Guide](SERVING.md) |
+| **Fine-tune a model without a local GPU** | Send your training script to a remote GPU. Stream logs and retrieve checkpoints and metrics when it finishes. [Guide](JOBS.md) |
+| **Process a stream of video or audio jobs** | Submit independent jobs to a bounded GPU pool. Retry failed jobs, retrieve verified outputs and scale down as demand falls. [Guide](QUEUE.md) |
+
+**Why GPU for Agents?** Use your own cloud GPU account without manually provisioning a machine for every workload. Review pricing before renting, track the workload, and automatically retire eligible idle compute.
 
 <p align="center">
   <img src="site/web/media/platform.svg" alt="GPU for Agents connects agents, apps and terminals to GPU providers for standalone Claude Code, model serving, jobs and queues." width="850" />
 </p>
-
-## Choose your workflow
-
-| Use case | What you get |
-| --- | --- |
-| **Claude Code Standalone** | Your Claude Code session, backed by a compatible model you host. [Guide](docs/WORKFLOWS.md#claude-code-standalone) |
-| **Model serving** | Inference endpoints for applications and multimodal models. [Guide](SERVING.md) |
-| **GPU jobs** | Remote execution for training, rendering and batch workloads. [Guide](JOBS.md) |
-| **GPU queues** | A bounded GPU pool for recurring jobs. [Guide](QUEUE.md) |
 
 ## Get started
 
@@ -50,7 +54,19 @@ curl -fsSL https://gpu4agents.jambu.ai/install.sh | sh
 gpu login
 ```
 
-If your shell already aliases `gpu`, use `gpu4agents login`. Installation and offer discovery do not rent compute. After connecting your account, follow the [workflow guide](docs/WORKFLOWS.md) or the [Claude Code Standalone runbook (pt-BR)](docs/RUNBOOK.md).
+If your shell already aliases `gpu`, use `gpu4agents login`. Installation and offer discovery do not rent compute. After connecting your account, choose a use case above.
+
+### Try it with your coding agent
+
+After installing the agent integration and restarting your agent, give it a real task:
+
+```text
+Compare Qwen 7B and Llama 8B on my 50 test prompts.
+Find a suitable GPU and show me the price before renting.
+Report the evaluation results and release the compute when finished.
+```
+
+Your agent can build the evaluation, use GPU for Agents for infrastructure, and return the results. [Standalone runbook (pt-BR)](docs/RUNBOOK.md) · [All workflow guides](docs/WORKFLOWS.md).
 
 ## Features
 

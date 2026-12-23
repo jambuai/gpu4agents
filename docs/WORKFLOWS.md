@@ -12,6 +12,25 @@ integration. Connect your own GPU provider in a terminal with `gpu login`.
 Installation and offer discovery do not rent a machine. Review each workload's
 configuration, price and limits before approving a rental.
 
+## Run a GPU experiment with your coding agent
+
+**Example:** compare two models against 50 test prompts using Claude Code, Codex,
+Gemini CLI or Cursor. Once the agent integration is installed, ask:
+
+```text
+Compare Qwen 7B and Llama 8B on my 50 test prompts.
+Find a suitable GPU and show me the price before renting.
+Report the evaluation results and release the compute when finished.
+```
+
+The agent writes or runs your evaluation code and chooses the relevant metrics.
+GPU for Agents provides the infrastructure tools for offer discovery,
+provisioning, model endpoints, job execution and cleanup. The evaluation
+method and results depend on your test set and the agent's implementation.
+
+- [Agent integration](AGENTS.md)
+- [Sizing and benchmarking](#sizing-and-observability)
+
 ## Claude Code Standalone
 
 This workflow uses the Claude Code client with a compatible independently hosted
@@ -25,9 +44,8 @@ adequate tool-call support and context for the intended coding task. This is
 not a claim of model parity, universal model compatibility or unrestricted
 permissions.
 
-The README's [standalone example](../README.md#claude-code-standalone) shows
-the basic user-directed launch sequence. The [Portuguese runbook](RUNBOOK.md)
-walks through installation, provider connection, sizing and shutdown. Use ordinary client permissions, review
+The [Portuguese runbook](RUNBOOK.md) walks through the user-directed launch
+sequence, installation, provider connection, sizing and shutdown. Use ordinary client permissions, review
 changes and test the resulting code.
 
 ## Serve a model
