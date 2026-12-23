@@ -1,4 +1,4 @@
-"""Fixes from the first real, filmed use of 0.12.0 (docs/handoff/2026-11-11-video-validation-fixes.md).
+"""Regression scenarios from the first filmed field validation of 0.12.0.
 
 Each section names the item it covers (G1-G5). The scenarios are the ones
 observed in that session, not invented ones.

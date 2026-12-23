@@ -241,7 +241,7 @@ class VllmRuntime(ModelRuntime):
 
     def fetches_weights(self) -> bool:
         # auto leaves vLLM to huggingface_hub, which was faster than the
-        # fetcher in every measurement (docs/engineering/fast-provisioning.md).
+        # fetcher in every measurement (benchmarks/fetch-rate/README.md).
         cfg = self.config
         return cfg.runtime.fetch == "watchdog" and cfg.lifecycle.watchdog.enabled
 
