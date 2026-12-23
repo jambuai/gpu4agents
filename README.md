@@ -1,6 +1,8 @@
 # GPU for Agents
 
-**GPU infrastructure for AI agents and applications.**
+<p align="center">
+  <img src="site/web/media/brand/banner.png" alt="GPU for Agents — GPU infrastructure for AI agents and applications, by Jambu.ai Applied Intelligence Lab. An illustrated poraquê, the Amazonian electric eel, represents the product." width="100%" />
+</p>
 
 **Bring your own models. Run GPU workloads. Control the lifecycle.**
 

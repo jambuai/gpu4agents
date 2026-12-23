@@ -1,6 +1,6 @@
-# jambu-gpu: site and VSL design
+# GPU for Agents: visual identity and site design
 
-Brand: Jambu.ai (the leaf-and-circuit mark). The product page and the video share these values.
+Brand: Jambu.ai — Applied Intelligence Lab (the leaf-and-circuit mark). The institutional mark remains unchanged; the GPU for Agents product mark is distinct.
 
 ## Palette
 
@@ -27,3 +27,39 @@ One accent (leaf). Ember appears only where money is being lost.
 - Dark canvas everywhere, texture from radial glows, hairline grids and oversized ghost type.
 - Code and config shown are real: `gpu_setup`, `gpu_offers`, `lifecycle.idle_timeout: 15m`, `budget.max_hourly_cost_usd`.
 - No gradient text, no purple, no stock "AI" imagery.
+
+## Product identity: poraquê
+
+GPU for Agents is represented by the **poraquê**, the Amazonian electric eel
+(*Electrophorus voltai*). Its naturally electrical biology is a relevant
+metaphor for GPU compute. The two-tone, leaf-shaped fin in the product icon
+echoes the institutional mark without replacing it.
+
+The [INPA article](https://antigo.inpa.gov.br/index.php/ultimas-noticias/3612-nova-especie-de-peixe-eletrico-descoberto-na-amazonia-emite-maior-descarga-entre-animais)
+documents the species and its Amazonian origin. The animal image is an original
+AI-assisted editorial illustration, not a photograph or a scientific specimen
+plate.
+
+| Asset | Purpose |
+| --- | --- |
+| `web/media/brand/icon.svg` | Product icon; navigation and square-format use |
+| `web/favicon.svg` | Compatibility mirror of the product icon |
+| `web/media/brand/poraque.png` | Transparent natural-history illustration, shared by the layouts |
+| `web/media/brand/banner.svg` + `banner.png` | Editable layout and 1440×480 rendered README banner |
+| `web/media/brand/social.svg` + `social.png` | Editable layout and 1200×630 social preview image |
+
+The banner preserves the Jambu.ai institutional mark, lab name, product title,
+one-line purpose, and animal's Portuguese common name plus scientific name.
+Use the product icon for small UI surfaces and the engraving for editorial
+surfaces. Keep the high-contrast dark canvas and existing leaf/lime palette.
+The rendered assets use Space Grotesk and DM Mono as print-layout fallbacks
+for the site’s Bricolage Grotesque and JetBrains Mono.
+
+To regenerate the raster previews with the same layout fonts installed:
+
+```bash
+cd site/web/media/brand
+inkscape banner.svg --export-filename=banner.png
+inkscape social.svg --export-filename=social.png
+cp icon.svg ../../favicon.svg
+```

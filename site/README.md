@@ -4,7 +4,7 @@
   `web/index.html` is the product overview: six use cases, three visual flows, the feature matrix, agent/CLI installation and supported providers. Keep implementation details in `/docs/` and link from the feature matrix. `web/docs/index.html` is the documentation at `/docs/`: workflow entry points, architecture, process and data flow, the watchdog and the contracts. The original engineering diagrams and event-log charts are retained.
   `web/media/flow-coding-agents.svg`, `web/media/flow-claude-standalone.svg` and `web/media/flow-applications.svg` are the shared use-case diagrams. `web/media/platform.svg` is the expandable platform architecture in both the site and repository README. `web/media/sizing.svg` gives the optional sizing detail on the site and docs. Keep their descriptions and claims aligned with the current source and release history.
 - `video/`: the 116-second VSL as a HyperFrames composition (`video/index.html`).
-- `DESIGN.md`: palette and type shared by both.
+- `DESIGN.md`: palette, typography and product identity. The shared icon, editable banner layouts, animal illustration and social card live in `web/media/brand/`.
 
 ## Video
 
