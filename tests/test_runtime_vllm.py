@@ -30,6 +30,8 @@ from gpu4agents.runtime.vllm import VllmRuntime, guess_tool_call_parser
         ("JonathanColetti/Qwen3.8-27B-Uncensored", "qwen3_xml"),
         ("huihui-ai/Huihui-Qwen3.8-27B-abliterated", "qwen3_xml"),
         ("empero-ai/Qwythos-9B-v2", None),  # unknown fine-tune (no "qwen3" in the name): no guess
+        ("openai/gpt-oss-120b", "openai"),  # Harmony tool calls
+        ("openai/gpt-oss-20b", "openai"),
     ],
 )
 def test_guess_tool_call_parser(model_id, parser):
@@ -48,6 +50,9 @@ def test_guess_tool_call_parser(model_id, parser):
         ("deepseek-ai/DeepSeek-R1-Distill-Qwen-7B", "deepseek_r1"),
         ("Qwen/QwQ-32B", "deepseek_r1"),
         ("Qwen/Qwen3-8B", "qwen3"),  # original dash-versioned Qwen3
+        ("Qwen/Qwen3-30B-A3B-Instruct-2507", None),  # 2507 Instruct does not think
+        ("Qwen/Qwen3-30B-A3B-Thinking-2507", "qwen3"),
+        ("openai/gpt-oss-120b", None),  # Harmony: vLLM splits reasoning itself
         ("Qwen/Qwen2.5-7B-Instruct", None),  # not a thinking model
         ("meta-llama/Llama-3.1-8B-Instruct", None),
     ],

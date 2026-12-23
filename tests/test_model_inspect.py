@@ -472,3 +472,9 @@ def test_config_fetch_401_with_a_token_blames_the_token():
         fetch_hf_config("org/public-model", token="hf_bogus")
     msg = str(exc.value).lower()
     assert "token" in msg and "gated or private" not in msg
+
+
+def test_mxfp4_is_sized_from_its_quant_method():
+    # openai/gpt-oss-120b: quantization_config.quant_method == "mxfp4", packed weights stored as U8.
+    assert _bytes_per_param_for("U8", "mxfp4") == 0.55
+    assert 60 < 117e9 * _bytes_per_param_for("U8", "mxfp4") / 1e9 < 70

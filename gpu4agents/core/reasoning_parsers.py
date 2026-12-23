@@ -48,6 +48,12 @@ def guess_reasoning_parser(model_id: str) -> "str | None":
     plain chat model is served exactly as before.
     """
     lowered = model_id.lower()
+    # Qwen's 2507 Instruct releases do not think: a reasoning parser files their
+    # whole answer as reasoning and leaves `content` empty (Qwen/Qwen3-30B-A3B-
+    # Instruct-2507 under --reasoning-parser qwen3, 2026-12-22). Their Thinking
+    # twins keep the parser.
+    if "instruct-2507" in lowered:
+        return None
     for needle, parser in _REASONING_PARSER_HINTS:
         if needle in lowered:
             return parser
