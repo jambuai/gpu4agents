@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="site/web/media/brand/banner.png" alt="GPU for Agents — GPU infrastructure for AI agents and applications, by Jambu.ai Applied Intelligence Lab. An illustrated onça-pintada, the Amazonian jaguar, represents the product." width="100%" />
+  <img src="docs/media/brand/banner.png" alt="GPU for Agents — GPU infrastructure for AI agents and applications, by Jambu.ai Applied Intelligence Lab. An illustrated onça-pintada, the Amazonian jaguar, represents the product." width="100%" />
 </p>
 
 **Run Claude Code with your own model. Give your agents access to GPU compute.**
@@ -13,8 +13,8 @@ Provision cloud GPUs from your own provider account for language models, image a
 ## Two ways to use GPU for Agents
 
 <p align="center">
-  <a href="docs/WORKFLOWS.md#claude-code-standalone"><img src="site/web/media/flow-claude-standalone.svg" alt="gpu claude launches Claude Code Standalone, connected through a local gateway to your independently hosted compatible model." width="400" /></a>
-  <a href="docs/AGENTS.md"><img src="site/web/media/flow-agent-tool.svg" alt="Your agent keeps its existing model and uses GPU for Agents for supported model APIs, custom servers, GPU jobs and queues." width="400" /></a>
+  <a href="docs/WORKFLOWS.md#claude-code-standalone"><img src="docs/media/flow-claude-standalone.svg" alt="gpu claude launches Claude Code Standalone, connected through a local gateway to your independently hosted compatible model." width="400" /></a>
+  <a href="docs/AGENTS.md"><img src="docs/media/flow-agent-tool.svg" alt="Your agent keeps its existing model and uses GPU for Agents for supported model APIs, custom servers, GPU jobs and queues." width="400" /></a>
 </p>
 
 | | |
@@ -27,7 +27,7 @@ Other clients can connect to a hosted model if they support its endpoint protoco
 ## Use cases
 
 <p align="center">
-  <a href="site/web/media/flow-coding-agents.svg"><img src="site/web/media/flow-coding-agents.svg" alt="GPU4Agents workload map: language, multimodal, image, video, audio, detection, tracking, segmentation, pose, depth, 3D, embeddings, rendering, training and custom CUDA workloads." width="100%" /></a>
+  <a href="docs/media/flow-coding-agents.svg"><img src="docs/media/flow-coding-agents.svg" alt="GPU4Agents workload map: language, multimodal, image, video, audio, detection, tracking, segmentation, pose, depth, 3D, embeddings, rendering, training and custom CUDA workloads." width="100%" /></a>
 </p>
 
 | Workload | Example models / tools | What you can build |
@@ -46,7 +46,7 @@ Use supported model APIs, write a custom server for a specialized model, or run 
 ### Example: video production
 
 <p align="center">
-  <img src="site/web/media/flow-applications.svg" alt="GPU-powered video production: subtitles, object tracking, pose estimation, segmentation, generated images and clips, voice synthesis, rendering and transcoding." width="850" />
+  <img src="docs/media/flow-applications.svg" alt="GPU-powered video production: subtitles, object tracking, pose estimation, segmentation, generated images and clips, voice synthesis, rendering and transcoding." width="850" />
 </p>
 
 Your agent or application defines the pipeline. GPU for Agents supplies the compute, model endpoints, job execution, artifacts and queue management. A video workflow can analyze existing footage as well as generate new content. Specialized pipelines (for example, Wan or ViTPose) can run through user-supplied jobs or custom servers.
@@ -54,7 +54,7 @@ Your agent or application defines the pipeline. GPU for Agents supplies the comp
 ### Cybersecurity & security research
 
 <p align="center">
-  <img src="site/web/media/flow-security-research.svg" alt="GPU4Agents provisions a chosen compatible model for Claude Code Standalone, supporting authorized security engineering and isolated research." width="850" />
+  <img src="docs/media/flow-security-research.svg" alt="GPU4Agents provisions a chosen compatible model for Claude Code Standalone, supporting authorized security engineering and isolated research." width="850" />
 </p>
 
 Run Claude Code Standalone against an independently hosted, compatible open-weight model for your team's security engineering workflow. Select and evaluate the model for secure code review, vulnerability triage, security log analysis and remediation regression tests. Use your own GPU provider account and keep the laboratory scope, data access and permissions under your control.
@@ -69,7 +69,7 @@ Run Claude Code Standalone against an independently hosted, compatible open-weig
 <summary>Platform architecture</summary>
 
 <p align="center">
-  <img src="site/web/media/platform.svg" alt="GPU for Agents connects agents, apps and terminals to GPU providers for standalone Claude Code, model serving, jobs and queues." width="850" />
+  <img src="docs/media/platform.svg" alt="GPU for Agents connects agents, apps and terminals to GPU providers for standalone Claude Code, model serving, jobs and queues." width="850" />
 </p>
 
 </details>
@@ -180,4 +180,4 @@ I've been experimenting with coding agents backed by my own models, and I wanted
 
 — **João Gabriel Lima**, Jambu.ai
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE) · [Media kit](site/web/media/brand/social/README.md) · [Jambu.ai](https://jambu.ai) · [Author](https://www.linkedin.com/in/joaogabriellima)
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE) · [Media kit](docs/media/brand/social/README.md) · [Jambu.ai](https://jambu.ai) · [Author](https://www.linkedin.com/in/joaogabriellima)

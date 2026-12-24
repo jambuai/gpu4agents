@@ -1,5 +1,5 @@
 """The docs say what the code does: every event, every `gpu queue` subcommand, every
-guarantee's test, the published copies and the version."""
+guarantee's test, the documentation contracts and the version."""
 
 from __future__ import annotations
 
@@ -19,12 +19,12 @@ def _read(*parts: str) -> str:
     return ROOT.joinpath(*parts).read_text()
 
 
-def test_every_event_constant_is_on_the_docs_page():
-    page = _read("site", "web", "docs", "index.html")
+def test_every_event_constant_is_in_reference():
+    page = _read("docs", "REFERENCE.md")
     names = [v for k, v in vars(events).items() if k.isupper() and isinstance(v, str)]
     assert names
-    missing = [n for n in names if f"<code>{n}</code>" not in page]
-    assert not missing, f"events missing from the docs page: {missing}"
+    missing = [n for n in names if f"`{n}`" not in page]
+    assert not missing, f"events missing from the product reference: {missing}"
 
 
 def test_every_queue_subcommand_is_in_usage():
@@ -35,10 +35,10 @@ def test_every_queue_subcommand_is_in_usage():
     assert not missing, f"missing from USAGE.md: {missing}"
 
 
-def test_every_queue_mcp_tool_is_on_the_docs_page():
+def test_every_queue_mcp_tool_is_in_reference():
     from gpu4agents.agent.mcp import Server
 
-    page = _read("site", "web", "docs", "index.html")
+    page = _read("docs", "REFERENCE.md")
     tools = [n for n in Server(project=ROOT).tools if n.startswith("gpu_queue_")]
     assert len(tools) == 5
     assert [t for t in tools if t not in page] == []
@@ -50,7 +50,6 @@ def test_the_version_is_the_same_everywhere():
     for manifest in (".claude-plugin/plugin.json", ".cursor-plugin/plugin.json"):
         assert json.loads(_read(*manifest.split("/")))["version"] == VERSION
     assert f"## [{VERSION}] - " in _read("CHANGELOG.md")
-    assert f"v{VERSION}" in _read("site", "web", "docs", "index.html")
     skill = _read("gpu4agents", "agent", "skill", "SKILL.md")
     assert f"prints {VERSION} or later" in skill
     assert _read("skills", "gpu4agents", "SKILL.md") == skill
@@ -62,9 +61,8 @@ def test_the_skill_says_when_to_queue_and_never_to_start_the_coordinator_unasked
     assert re.search(r"never start `gpu queue run`", skill, re.I)
 
 
-def test_queue_md_is_published_and_linked():
-    assert _read("site", "web", "queue.md") == _read("QUEUE.md")
-    assert "https://gpu4agents.jambu.ai/queue.md" in _read("site", "web", "llms.txt")
+def test_queue_contract_is_linked_and_documents_thresholds():
+    assert "https://gpu4agents.jambu.ai/queue.md" in _read("docs", "README.md")
     for threshold in (
         "heartbeat age", "invariant violation", "10 minutes", "20%", "90%", "2 × `scale_up_after`",
     ):

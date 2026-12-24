@@ -60,7 +60,7 @@ gpu4agents = "gpu4agents.cli.main:main"
 packages = ["gpu4agents", "jambu_gpu"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/.env", "/.venv", "/.gpu", "/.jambu", "/.wrangler", "/site", "/dist", "/uv.lock", "**/node_modules"]
+exclude = ["/.env", "/.venv", "/.gpu", "/.jambu", "/.wrangler", "/dist", "/uv.lock", "**/node_modules"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

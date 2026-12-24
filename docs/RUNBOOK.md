@@ -6,7 +6,7 @@ conectada a um modelo open-weights compatível, hospedado em uma GPU alugada.
 Se você quer servir uma API, executar código remoto ou processar uma fila,
 comece pelo [guia de workflows](WORKFLOWS.md).
 
-![Visão geral do GPU for Agents](../site/web/media/platform.svg)
+![Visão geral do GPU for Agents](media/platform.svg)
 
 ## 1. Preparar o ambiente
 
@@ -72,7 +72,7 @@ Esses comandos verificam configuração, capacidade e preço sem iniciar aluguel
 O recomendador também estima VRAM e taxa de decode a partir do modelo,
 contexto, concorrência e orçamento.
 
-![Dimensionamento e medição](../site/web/media/sizing.svg)
+![Dimensionamento e medição](media/sizing.svg)
 
 A recomendação é uma estimativa. Caso você opte por aplicar sugestões com
 `gpu recommend --write`, revise as alterações (incluindo possíveis opções de
