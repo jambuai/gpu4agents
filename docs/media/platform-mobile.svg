@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="820" viewBox="0 0 420 820" role="img" aria-labelledby="title desc">
+  <title id="title">GPU for Agents — platform architecture</title>
+  <desc id="desc">AI agents and applications use the GPU for Agents infrastructure control plane for GPU selection, model serving, remote jobs, agent execution, elastic queues and lifecycle management. Run compatible models and code across language, image and video, audio, computer vision, 3D and rendering, training and CUDA workloads on Vast.ai, RunPod, Lambda or custom provider adapters.</desc>
+  <rect x="1" y="1" width="418" height="818" rx="16" fill="#101813" stroke="#354A3A" stroke-width="2"/>
+  <g font-family="Arial, Helvetica, sans-serif" text-anchor="middle">
+    <rect x="12" y="12" width="396" height="100" rx="10" fill="#172219"/>
+    <text x="210" y="40" fill="#ECF2E8" font-size="21" font-weight="700">AI Agents &amp; Applications</text>
+    <g fill="#B6C5B6" font-size="17">
+      <text x="210" y="65">Claude Code · Codex · Gemini CLI</text>
+      <text x="210" y="87">Cursor · Custom applications</text>
+    </g>
+    <rect x="12" y="142" width="396" height="238" rx="12" fill="#203C26" stroke="#354A3A" stroke-width="1.5"/>
+    <text x="210" y="175" fill="#B4E06C" font-size="26" font-weight="700">GPU for Agents</text>
+    <text x="210" y="199" fill="#B6C5B6" font-size="17">GPU infrastructure control plane</text>
+    <g fill="#14251A">
+      <rect x="20" y="212" width="186" height="49" rx="8"/>
+      <rect x="214" y="212" width="186" height="49" rx="8"/>
+      <rect x="20" y="266" width="186" height="49" rx="8"/>
+      <rect x="214" y="266" width="186" height="49" rx="8"/>
+      <rect x="20" y="320" width="186" height="49" rx="8"/>
+      <rect x="214" y="320" width="186" height="49" rx="8"/>
+    </g>
+    <g fill="#ECF2E8" font-size="17">
+      <text x="113" y="242">GPU selection</text>
+      <text x="307" y="242">Model serving</text>
+      <text x="113" y="296">Remote jobs</text>
+      <text x="307" y="296">Agent execution</text>
+      <text x="113" y="350">Elastic queues</text>
+      <text x="307" y="340">Lifecycle</text>
+      <text x="307" y="358">management</text>
+    </g>
+    <text x="210" y="424" fill="#B6C5B6" font-size="17">GPU workloads · compatible models &amp; code</text>
+    <g fill="#172219" stroke="#354A3A" stroke-width="1.5">
+      <rect x="12" y="438" width="193" height="74" rx="9"/>
+      <rect x="215" y="438" width="193" height="74" rx="9"/>
+      <rect x="12" y="518" width="193" height="74" rx="9"/>
+      <rect x="215" y="518" width="193" height="74" rx="9"/>
+      <rect x="12" y="598" width="193" height="74" rx="9"/>
+      <rect x="215" y="598" width="193" height="74" rx="9"/>
+    </g>
+    <g fill="none" stroke="#5CBF3A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <g transform="translate(95 448)"><path d="M4 2h18a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H11l-6 5v-5H4a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3Z"/><path d="M7 8h12M7 13h8"/></g>
+      <g transform="translate(298 448)"><rect x="1" y="4" width="17" height="17" rx="3"/><path d="m18 10 8-5v15l-8-5"/></g>
+      <g transform="translate(95 528)"><path d="M3 9v9M8 5v17M13 1v25M18 5v17M23 9v9"/></g>
+      <g transform="translate(298 528)"><path d="M8 2H2v6m17-6h6v6M2 19v6h6m17-6v6h-6"/><circle cx="13.5" cy="13.5" r="6"/><circle cx="13.5" cy="13.5" r="2"/></g>
+      <g transform="translate(95 608)"><path d="m13 1 11 6.5v13L13 27 2 20.5v-13L13 1Zm0 13 11-6.5M13 14 2 7.5M13 14v13"/></g>
+      <g transform="translate(298 608)"><rect x="5" y="5" width="17" height="17" rx="2"/><rect x="10" y="10" width="7" height="7" rx="1"/><path d="M9 1v4m9-4v4M9 22v4m9-4v4M1 9h4m-4 9h4m17-9h4m-4 9h4"/></g>
+    </g>
+    <g fill="#ECF2E8" font-size="17">
+      <text x="108.5" y="498">Language</text>
+      <text x="311.5" y="498">Image &amp; Video</text>
+      <text x="108.5" y="578">Audio</text>
+      <text x="311.5" y="578">Computer Vision</text>
+      <text x="108.5" y="658">3D &amp; Rendering</text>
+      <text x="311.5" y="658">Training &amp; CUDA</text>
+    </g>
+    <rect x="12" y="710" width="396" height="98" rx="10" fill="#172219" stroke="#354A3A" stroke-width="1.5"/>
+    <text x="210" y="738" fill="#ECF2E8" font-size="20" font-weight="700">GPU Providers</text>
+    <g fill="#B6C5B6" font-size="17">
+      <text x="210" y="763">Vast.ai · RunPod · Lambda</text>
+      <text x="210" y="786">Custom adapters</text>
+    </g>
+  </g>
+  <g fill="none" stroke="#A0B1A0" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M210 119v15m-5-5 5 5 5-5"/>
+    <path d="M210 387v15m-5-5 5 5 5-5"/>
+    <path d="M210 681v20m-5-5 5 5 5-5"/>
+  </g>
+</svg>

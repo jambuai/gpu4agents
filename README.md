@@ -13,7 +13,10 @@ Provision cloud GPUs from your own provider account for language models, image a
 ## Platform architecture
 
 <p align="center">
-  <a href="docs/ARCHITECTURE.md"><img src="docs/media/platform.svg" alt="AI agents and applications connect to GPU for Agents for GPU selection, model serving, remote jobs, agent execution, elastic queues and lifecycle management. Run compatible language, image and video, audio, computer vision, 3D, rendering, training and CUDA workloads on connected providers." width="850" /></a>
+  <a href="docs/ARCHITECTURE.md"><picture>
+    <source media="(max-width: 600px)" srcset="docs/media/platform-mobile.svg" />
+    <img src="docs/media/platform.svg" alt="AI agents and applications connect to GPU for Agents for GPU selection, model serving, remote jobs, agent execution, elastic queues and lifecycle management. Run compatible language, image and video, audio, computer vision, 3D, rendering, training and CUDA workloads on connected providers." width="850" />
+  </picture></a>
 </p>
 
 ## Two ways to use GPU for Agents
