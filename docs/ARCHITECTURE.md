@@ -4,7 +4,7 @@ GPU for Agents is a provider-neutral GPU control plane. It manages compute in th
 user's connected provider account, while the application or agent determines
 what to execute.
 
-![Platform architecture](../site/web/media/platform.svg)
+![Platform architecture](media/platform.svg)
 
 ## Interfaces and responsibilities
 

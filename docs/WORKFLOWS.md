@@ -3,7 +3,7 @@
 GPU for Agents is a provider-neutral control plane for GPU workloads. Start with
 the outcome you need, not the list of commands.
 
-![Platform overview](../site/web/media/platform.svg)
+![Platform overview](media/platform.svg)
 
 ## Install once
 
@@ -47,7 +47,7 @@ or isolated lab environments. Review generated findings and patches before use.
 [Pentest Harness](https://github.com/jambuai/pentest-harness) is a companion
 Jambu.ai research prototype; it is separate from the GPU runtime and optional.
 
-![Security research workflow](../site/web/media/flow-security-research.svg)
+![Security research workflow](media/flow-security-research.svg)
 
 #### Security tooling and research landscape
 
@@ -102,7 +102,7 @@ use vLLM; GGUF models can use llama.cpp; additional pipeline models can use the
 Hugging Face server or a custom server. Applications connect to the documented
 routes using their own client. Not every model exposes every route.
 
-![GPU workload families](../site/web/media/flow-coding-agents.svg)
+![GPU workload families](media/flow-coding-agents.svg)
 
 | Workload | Example models / tools | User-facing result |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ routes using their own client. Not every model exposes every route.
 | Rendering and processing | Blender, FFmpeg with CUDA | Rendering, transcoding and GPU batch processing |
 | Training and general GPU compute | PyTorch, JAX, your CUDA code | Fine-tuning, simulations, benchmarks and custom computations |
 
-![Example media production workflow](../site/web/media/flow-applications.svg)
+![Example media production workflow](media/flow-applications.svg)
 
 The application or agent assembles the workflow from the stages it needs.
 Video generation, pose estimation, tracking, segmentation and other specialized
@@ -147,7 +147,7 @@ because it can rent multiple machines.
 
 ## Sizing and observability
 
-![Sizing and verification](../site/web/media/sizing.svg)
+![Sizing and verification](media/sizing.svg)
 
 The recommendation considers model weights, context length, the requested number
 of concurrent sequences, price and estimated decode throughput. The estimate is

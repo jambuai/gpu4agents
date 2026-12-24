@@ -24,3 +24,6 @@ Start with the workflow that matches what you want to run.
 - [Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md) · [Changelog](../CHANGELOG.md).
 
 The [documentation website](https://gpu4agents.jambu.ai/docs/) includes visual walkthroughs and a detailed reference.
+
+- [Event and queue MCP reference](REFERENCE.md) — event vocabulary and queue tool contracts.
+- [Published queue contract](https://gpu4agents.jambu.ai/queue.md) · [Online documentation](https://gpu4agents.jambu.ai/docs/).
