@@ -10,6 +10,15 @@ Provision cloud GPUs from your own provider account for language models, image a
 
 [Website](https://gpu4agents.jambu.ai) · [Documentation](https://gpu4agents.jambu.ai/docs/) · [Use cases](#use-cases) · [Get started](#get-started) · [Features](#features) · [Changelog](CHANGELOG.md)
 
+## Platform architecture
+
+<p align="center">
+  <a href="docs/ARCHITECTURE.md"><picture>
+    <source media="(max-width: 600px)" srcset="docs/media/platform-mobile.svg" />
+    <img src="docs/media/platform.svg" alt="AI agents and applications connect to GPU for Agents for GPU selection, model serving, remote jobs, agent execution, elastic queues and lifecycle management. Run compatible language, image and video, audio, computer vision, 3D, rendering, training and CUDA workloads on connected providers." width="850" />
+  </picture></a>
+</p>
+
 ## Two ways to use GPU for Agents
 
 <p align="center">
@@ -64,15 +73,6 @@ Run Claude Code Standalone against an independently hosted, compatible open-weig
 **Jambu.ai ecosystem:** [Pentest Harness](https://github.com/jambuai/pentest-harness) is a companion research prototype for authorized, isolated security assessments. GPU4Agents supplies model infrastructure; the harness defines the research environment. [Standalone workflow](docs/WORKFLOWS.md#claude-code-standalone).
 
 **Why GPU for Agents?** Rent the right GPU for each task in your own account. Review pricing before renting, track the workload and automatically retire eligible idle compute.
-
-<details>
-<summary>Platform architecture</summary>
-
-<p align="center">
-  <img src="docs/media/platform.svg" alt="GPU for Agents connects agents, apps and terminals to GPU providers for standalone Claude Code, model serving, jobs and queues." width="850" />
-</p>
-
-</details>
 
 ## Get started
 
