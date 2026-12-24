@@ -19,6 +19,7 @@ Start with the workflow that matches what you want to run.
 - [Architecture](ARCHITECTURE.md) — component boundaries, control and data flow, and code navigation.
 - [Provider contract](../PROVIDERS.md) and [adding a provider](ADDING_A_PROVIDER.md).
 - [Acceptance criteria](ACCEPTANCE.md) — implementation and test mapping.
+- [Research and market evidence](RESEARCH.md) — scientific publications, industry evidence, and evaluation questions.
 - [Reproducible benchmarks](../benchmarks/fetch-rate/README.md) — weight download measurements and methodology.
 - [Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md) · [Changelog](../CHANGELOG.md).
 
