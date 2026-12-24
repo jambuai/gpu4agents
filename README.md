@@ -170,6 +170,14 @@ Built-in GPU providers: **Vast.ai · RunPod · Lambda**. Connect your own accoun
 
 Performance recommendations are estimates; measure the actual workload. Provider compute and storage billing depend on the provider. Review the configured limits and prices before renting.
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE) · [Jambu.ai](https://jambu.ai)
+## Research
 
-Created by [João Gabriel Lima](https://www.linkedin.com/in/joaogabriellima).
+The lab maintains a [living research and market evidence register](docs/RESEARCH.md) on GPU provisioning, model serving, and agentic workloads, alongside [reproducible project benchmarks](benchmarks/fetch-rate/README.md). It separates published research and industry evidence from measurements made with GPU for Agents.
+
+## A note from the author
+
+I've been experimenting with coding agents backed by my own models, and I wanted to reuse the same GPU infrastructure for other models and workloads. GPU for Agents grew from that work. If you're building with independently hosted models or giving agents access to GPU compute, I'd love to hear how you use it.
+
+— **João Gabriel Lima**, Jambu.ai
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE) · [Media kit](site/web/media/brand/social/README.md) · [Jambu.ai](https://jambu.ai) · [Author](https://www.linkedin.com/in/joaogabriellima)
