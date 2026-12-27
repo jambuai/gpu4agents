@@ -12,6 +12,13 @@ anything not recognized here (fine-tunes, quantized repos, etc.).
 from __future__ import annotations
 
 _TOOL_PARSER_HINTS: tuple[tuple[str, str], ...] = (
+    # gpt-oss speaks the Harmony format: its tool calls come on the "commentary"
+    # channel and only the `openai` parser turns them into `tool_calls`.
+    # Confirmed on openai/gpt-oss-120b (vLLM, A100, 2026-12-23): with no parser
+    # vLLM still advertises the tools, the model decides to call one and the
+    # response comes back finish=stop with empty content and no tool_calls.
+    ("gpt-oss", "openai"),
+    ("gpt_oss", "openai"),
     ("llama-4", "llama4_pythonic"),
     ("llama4", "llama4_pythonic"),
     ("llama-3", "llama3_json"),

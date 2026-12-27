@@ -120,6 +120,10 @@ _BYTES_PER_DTYPE: dict[str, float] = {
     "i4": 0.5, "int4": 0.5,
     "awq": 0.5, "gptq": 0.5, "bitsandbytes_4bit": 0.5, "nf4": 0.5,
     "nvfp4": 0.5,
+    # MXFP4: 4-bit values plus a shared 8-bit scale per 32-value block, with the
+    # attention and embeddings left in bf16. openai/gpt-oss-120b ships 117B
+    # parameters in ~65 GB of weights, about 0.55 bytes per parameter.
+    "mxfp4": 0.55,
 }
 
 # model_type / architectures substrings known to use hybrid linear-attention
