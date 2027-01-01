@@ -148,6 +148,7 @@ How the model runs. Independent from where it runs.
 | `dtype` | `auto` | Weight dtype. vLLM gets `--dtype`; the `hf` server reads it as `JAMBU_DTYPE`. The `llama` engine ignores it. |
 | `gpu_memory_utilization` | `0.90` | Fraction of VRAM vLLM may claim (vLLM only). |
 | `tensor_parallel_size` | `compute.gpu.count` | Shards across GPUs (vLLM only). |
+| `max_num_seqs` | – | Most sequences served at once. vLLM `--max-num-seqs`; llama `--parallel`. Set it for a hybrid (Mamba/linear-attention) model: its fixed per-sequence state is sized for this, and vLLM's large default (1024) can overrun VRAM and kill the server on boot, after billing starts. `gpu recommend --write` sets it for a hybrid; `gpu setup` warns when a hybrid leaves it unset. |
 | `quant` | – | `llama`: the GGUF quant tag to pull from `model.id` (the GGUF repo), e.g. `Q5_K_XL` → `llama-server -hf <id>:Q5_K_XL`. Required for the llama engine. |
 | `n_gpu_layers` | – | `llama`: layers to offload to the GPU (`--n-gpu-layers`). Unset offloads all of them. |
 | `fetch` | `auto` | `vllm` and `llama`: who downloads the weights. `watchdog`: the watchdog downloads them before the server starts, over 32 connections, and hands the server a local path (vLLM `--model <dir>` served under `model.id`; llama.cpp `-m <file>`, plus `--mmproj` when the repo has one vision projector). A repo it does not handle (no safetensors or `.bin` at the root, several `mmproj` files, a quant that matches several files) and any failure leave the download to the server. `server`: the server downloads them itself. `auto`: `watchdog` for `llama`, `server` for `vllm`. llama.cpp's `-hf` uses one connection (119 MB/s against the fetcher's 446 MB/s on an 8 Gbps host), while vLLM's `huggingface_hub` with `hf_xet` reached 1065 MB/s there, more than the fetcher. See [weight-fetch benchmark](../benchmarks/fetch-rate/README.md). The watchdog fetch needs the watchdog. |
@@ -228,12 +229,14 @@ shapes each request for one kind of client:
 `anthropic` assumes the backend speaks Anthropic; `anthropic-openai` does the
 full protocol translation, so it is the one to pair with `engine: llama`.
 
+## lifecycle
+
 The cost protection. See [the safety invariant](#safety-invariant).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `max_lifetime` | `6h` | Hard ceiling on how long one session runs, measured from the session start (creation or the latest restart). A restart gets a new lease. `null` = unbounded. Pool machines use `queue.max_machine_lifetime` instead. |
-| `idle_timeout` | `15m` | Shut down after this long with no activity. `null` = unbounded. |
+| `idle_timeout` | `15m` | Shut down after this long with no activity. `null` = unbounded. A `gpu keepalive` lease (or a `gpu lock`) defers it while background work is quiet at the endpoint; `max_lifetime` and the session budget still win. |
 | `stopped_ttl` | `24h` | Destroy an instance that has been `STOPPED` this long. A stopped Vast instance no longer bills GPU time but still bills storage. `null` keeps stopped instances forever. Enforced only from your computer (`gpu sweep --install-timer`, which `gpu agent install` offers); `gpu stop` says whether that is set up. |
 | `auto_stop` | `true` | The guard may stop the instance. |
 | `auto_destroy` | `false` | The guard destroys instead of stopping. |
@@ -254,6 +257,13 @@ The cost protection. See [the safety invariant](#safety-invariant).
 At least one of `idle_timeout` / `max_lifetime` must be set, or `validate` fails.
 
 `idle_timeout` may not exceed `max_lifetime`.
+
+These values are not frozen at boot. Editing the cost cap, idle timeout, max
+lifetime or the auto-stop/destroy flags in `gpu.yaml` reaches a machine that is
+already running: `gpu setup` and `gpu run` push the change to the watchdog, `gpu
+policy sync` (and the `gpu_policy_sync` MCP tool) push it on demand, and `gpu
+status` flags any drift between the file and the machine. A tightened value can
+make the watchdog stop the machine at once. See [LIFECYCLE.md](LIFECYCLE.md).
 
 `max_lifetime` and `budget.max_session_cost_usd` are measured per session: from
 creation, and again from every restart of a stopped instance. A restart gets a fresh

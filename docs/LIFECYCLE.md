@@ -14,11 +14,11 @@ CLI ──provisions──> instance
                       └── vLLM :8000
 ```
 
-The watchdog script is generated at provision time. The lifecycle policy source is inlined from `gpu4agents/core/policy.py`, so the remote guard and `gpu status` apply the same rule. The provider adapter injects only the two calls that stop or destroy the machine.
+The watchdog script is generated at provision time. The lifecycle policy source is inlined from `gpu4agents/core/policy.py`, so the remote guard and `gpu status` apply the same rule. The provider adapter injects only the two calls that stop or destroy the machine. The policy *values* it enforces are not fixed at boot, though: editing them in `gpu.yaml` reaches a machine already running (see [Changing limits on a running machine](#changing-limits-on-a-running-machine)).
 
 An instance stays billable only while:
 
-1. a workload is running (heartbeat alive), or
+1. a workload is running (heartbeat alive) — including a `gpu keepalive` lease, or
 2. a workload is queued, or the model is still starting, or
 3. the model server is serving requests, or
 4. an explicit lock is active.
@@ -39,6 +39,24 @@ An agent that calls the vLLM endpoint directly, without `gpu run`, is still usin
 The first read only sets the baseline, so totals left over from earlier traffic do not keep the machine up. A counter that goes down means vLLM restarted; it rebaselines and does not count. A probe error is never activity, and it is logged as `activity_probe_error` at most once every 10 minutes. `GET /state` shows the last read under `last_probe` (`ok`, `values`, `last_traffic_at`).
 
 Traffic only feeds the idle timer. It does not override `max_lifetime`, the session budget, or locks.
+
+## Keepalive: holding a quiet machine open
+
+An orchestrated mission reaches the endpoint in bursts: between them the agents think, dispatch executors and wait on each other, and nothing hits the model. When that gap ran past `idle_timeout`, the watchdog read it as "nobody is using this" and shut the machine down mid-mission.
+
+`gpu keepalive --for 30m` takes a **lease**: a heartbeated workload, the same machinery `gpu run` uses to hold a machine. While the lease is alive the watchdog counts the machine as busy and does not idle-shut-down; the command blocks for the duration, renewing the heartbeat, then releases. `gpu spawn-claude --role orchestrator` takes one for the whole mission automatically and releases it when the mission ends (best-effort: if there is no project or no machine up, the mission still runs).
+
+A lease is deliberately **not** a lock. The hard caps still win: `max_lifetime` and the session budget end the machine on time even under an active lease, and a cap-hit surfaces to the mission as a failed endpoint, not a silent hang. `gpu status` shows "N active workload(s) hold the instance open"; `gpu eta` says "held by N active workload(s); idle shutdown is deferred until they finish" and its JSON gains `held_workloads`. Use `gpu lock` when you want to override the idle rule outright and accept holding the machine; use a lease when you only want quiet background work not to be mistaken for idleness.
+
+## Changing limits on a running machine
+
+The cost cap, idle timeout, max lifetime and the auto-stop/destroy flags are not frozen at provision. None is part of the instance fingerprint, so editing them in `gpu.yaml` does not force a new machine, and the change reaches the one already running:
+
+- `gpu setup` and `gpu run` (the common reuse and bring-up paths) diff the policy computed from the current `gpu.yaml` against what the watchdog holds and push only the differences before the runtime wait, so a raised cap is not cut off early and a lowered one is in force even if that wait later fails.
+- `gpu policy sync` (and the `gpu_policy_sync` MCP tool) push the edits on demand, without re-running setup. They report which fields changed and whether the change makes the watchdog stop the machine now, and exit non-zero when a running machine could not be reached. A tightened value can trigger an immediate shutdown, so the MCP tool is marked destructive.
+- `gpu status` flags drift: when the local policy and the watchdog's disagree it names each field and both values (`max_session_cost_usd: local 10.0, machine 5.0`), and `--json` carries `policy_drift`.
+
+Each change is recorded as a `policy_synced` event with its old and new value, on both the client and the machine. The push rides the same token-authenticated route every other control call uses, so only a holder of the watchdog token can loosen a guard.
 
 ## Sessions and restarts
 
