@@ -65,14 +65,17 @@ This writes this skill and registers the `gpu` MCP server for that agent. The to
 | check config and credentials | `gpu_validate` | `gpu --json validate` |
 | see prices, rent nothing | `gpu_offers` | `gpu --json offers` |
 | rank cards by the cost of a whole job | `gpu_offers(for_minutes_on_4090)` | `gpu --json offers --for 30` |
+| size for fit and decode speed | | `gpu recommend --model ORG/NAME --agents N --min-throughput 60` |
 | start / ensure ready | `gpu_setup` | `gpu --json setup` |
 | start on the card the user approved | `gpu_setup(offer_id)` | `gpu --json setup --offer ID` |
 | endpoint without starting | `gpu_connection` | `gpu --json env` |
 | run a job against it | `gpu_run(command=[...])` | `gpu run python job.py` |
-| state, cost, idle time | `gpu_status` | `gpu --json status` |
+| state, cost, idle time, live load | `gpu_status` | `gpu --json status` |
+| measure real tok/s on the rented card | | `gpu benchmark` |
 | boot progress without waiting | `gpu_eta` | `gpu eta` / `gpu wait --ready` |
 | boot / server / watchdog logs | `gpu_logs(source)` | `gpu --json logs --source onstart` |
-| keep up through a quiet stretch | `gpu_lock` / `gpu_unlock` | `gpu lock --for 2h` / `gpu unlock` |
+| hold a machine open while a mission is quiet at the endpoint | | `gpu keepalive --for 30m` |
+| keep up through a quiet stretch (override the idle rule) | `gpu_lock` / `gpu_unlock` | `gpu lock --for 2h` / `gpu unlock` |
 | apply a gpu.yaml policy edit to a live machine | `gpu_policy_sync` | `gpu policy sync` |
 | stop (keep disk) | `gpu_stop` | `gpu --json stop` |
 | delete | `gpu_destroy(confirm=true)` | `gpu --json destroy --yes` |
@@ -89,7 +92,7 @@ This writes this skill and registers the `gpu` MCP server for that agent. The to
 1. Ask before renting. Before the first `gpu_setup` / `gpu setup` / `gpu run` in a conversation, show the model, the GPU and its price (one offer from `gpu_offers`), the caps (`budget.max_hourly_cost_usd`, `budget.max_session_cost_usd`), and that it shuts down after `idle_timeout` (15 min by default, theirs to change in gpu.yaml), and get a yes. Never raise the budget in `gpu.yaml` without asking.
    - Pin what you quoted: pass that offer's id (`gpu_setup(offer_id=...)`, `gpu setup --offer ID`). Only that card, at no more than that price, is rented; if it is gone, nothing is, and you ask again with a new quote.
    - `gpu_setup`'s result has `rented` beside `quoted` and `matches_quote`. If they differ, tell the user before starting any work. A higher price than the one approved needs a new yes.
-2. Setup is slow. The first setup takes 5 to 15 minutes (image pull, model download), and a bad host is replaced automatically. The MCP `gpu_setup` returns `status: "running"` while it works: call it again to keep waiting. From a shell, run `gpu --json setup` in the background with no timeout. Never start a second project, `--recreate`, or destroy because setup is slow. `gpu_status` (it shows `busy: true` during setup) and `gpu_logs(source="onstart")` show progress. If the user wants to give up, `gpu_stop` or `gpu_destroy` cancel the setup and destroy the half-booted machine.
+2. Setup is slow. The first setup takes 5 to 15 minutes (image pull, model download), and a bad host is replaced automatically. The MCP `gpu_setup` returns `status: "running"` while it works: call it again to keep waiting. From a shell, run `gpu --json setup` in the background with no timeout. Never start a second project, `--recreate`, or destroy because setup is slow. `gpu_eta` (`gpu eta`) reports the boot phase and an estimate of the time left without waiting; `gpu_status` (it shows `busy: true` during setup) and `gpu_logs(source="onstart")` show progress. If the user wants to give up, `gpu_stop` or `gpu_destroy` cancel the setup and destroy the half-booted machine.
 3. Never handle the provider key. See step 2 of the setup. If a command fails with exit code 5, send the user to `gpu login`. The only credentials check is `gpu login --check` (or `gpu_validate`): never list environment variables or a secret manager to find keys, and never use another provider's key (an OpenAI key, say) for work gpu4agents can do.
 4. Clean up. When the work is done and its outputs are pulled, the default is `gpu_destroy` (`confirm=true`; `gpu destroy --yes`): nothing keeps billing, and it is the same choice the watchdog makes. The results are already home, so this is no surprise to the user; tell them it was done. Offer `gpu_stop` instead only when the user says they will be back soon, or when `lifecycle.keep_disk: true`, and say that a stopped machine bills for its disk until destroyed (on Vast.ai; `gpu stop`'s result says how much). Before finishing, run `gpu_ls` and report anything still running or stopped.
 
@@ -111,6 +114,7 @@ To run a *mission* that itself delegates to more executors, `gpu spawn-claude "<
 
 ## Sizing the GPU
 
+- For a chat model, `gpu recommend --model ORG/NAME --context <tokens> --agents <N>` does this arithmetic for you: it sizes the VRAM for the context and concurrency and picks the cheapest offer that fits, `--min-throughput <tok/s>` skips a card that fits but decodes too slowly (60 is a usable floor for an interactive agent), and `--write` applies the result to `gpu.yaml` (FP8/MTP and a hybrid's `max_num_seqs` included, with a `.bak`). `gpu benchmark` measures the real tok/s once the machine is up. The rules of thumb below are the fallback for sizing by hand.
 - Size for the peak, with about 1.5 to 2 times headroom, not for the weights. A chat model needs about 2 GB of VRAM per billion parameters in bf16 plus the KV cache: a 7 to 9B model wants 24 GB, a 0.5 to 3B model 16 to 24 GB. Image models peak far above their weights (the VAE decode at full resolution): SDXL needs 16 GB, and 24 GB at 1344x768 or larger; FLUX needs 24 GB or more. A 12 GB card for SDXL runs out of memory.
 - When a server and a job share one card, stop the server before the job, or size the card for both. An idle image server still holds most of the card's memory.
 - Compare offers by the cost of the whole job, not the price per hour. A card 3 to 4 times faster at 3 to 4 times the hourly price costs about the same per job and finishes far sooner. `gpu offers --for <minutes on an RTX 4090>` ranks by that estimate.
@@ -185,6 +189,6 @@ gpu's own failures use these exit codes, the same for the CLI and the MCP tools 
 - `gpu` prints a git error (`fatal: not a git repository`, or it pushed): `gpu` is a shell alias (Oh My Zsh). Use `command gpu` or `gpu4agents`, and tell the user the installer can remove the alias for new terminals.
 - Requests fail with connection refused or a timeout: the machine was shut down after `idle_timeout`. Call `gpu_setup` again (about a minute after a stop, a few minutes after a destroy), take the new `base_url` from its output, and retry once.
 - `401`: a new machine was rented and the key changed; take it from `gpu_connection`.
-- A long job with quiet stretches longer than `idle_timeout`: `gpu_lock(duration="2h")`, then `gpu_unlock`.
+- A mission or background job that goes quiet at the endpoint longer than `idle_timeout` (an orchestrator thinking or waiting on executors): `gpu keepalive --for 30m` holds the machine open as a lease the hard caps still override. `gpu spawn-claude --role orchestrator` takes one for the whole mission on its own. Use `gpu_lock(duration="2h")` / `gpu_unlock` only to override the idle rule outright.
 
 Docs: https://github.com/jambuai/gpu4agents/tree/main/docs · Website: https://gpu4agents.jambu.ai

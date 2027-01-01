@@ -8,18 +8,23 @@ Operator reference. The project front page is the [README](../README.md). Field-
 | --- | --- |
 | `gpu init` | Write a starter `gpu.yaml` and `.env.example` (`--flat` for a legacy `config.yml`). Refuses a temporary or scratchpad folder, where the project would be lost (`--allow-temp` overrides) |
 | `gpu inspect-model <repo>` | Suggest `min_vram_gb`, `dtype`, and `tool_calling` for a HuggingFace model, with sources cited. `--add-profile <name>` writes it into the model catalog |
+| `gpu recommend --model <repo>` | Size VRAM for `--context`/`--agents` and pick the cheapest offer that fits *and* clears `--min-throughput` tok/s. Estimates decode speed, offers FP8/MTP when a floor needs it, sizes a hybrid's KV cache. `--write` applies the sizing to `gpu.yaml` (keeps a `.bak`). See [CHOOSING_A_MODEL.md](CHOOSING_A_MODEL.md) |
 | `gpu profiles` | List the model profiles in `gpu.models.yaml` |
 | `gpu providers` | Provider capability matrix and credential status |
+| `gpu login` | Save your provider API key in `~/.gpu/credentials` after checking it works (`--check` only verifies) |
 | `gpu validate` | Schema, policy, credentials, capabilities, real capacity. Fails before provisioning |
 | `gpu offers` | Matching GPU offers and their hourly price. `--for 30` (minutes the job takes on an RTX 4090) ranks them by the estimated cost of the whole job |
-| `gpu setup` | Provision, install the watchdog, start the runtime, wait for READY. `--offer ID` rents only that offer's card at no more than its quoted price; the result reports `rented` next to `quoted` |
+| `gpu setup` | Provision, install the watchdog, start the runtime, wait for READY. `--offer ID` rents only that offer's card at no more than its quoted price; the result reports `rented` next to `quoted`. `--benchmark` measures real tok/s once ready; `--no-wait` returns before READY for a vLLM/llama model (pair with `gpu eta`/`gpu wait`) |
+| `gpu redeploy` | Restart the model server on the running machine (`runtime.engine: hf` or `custom`) without renting again |
 | `gpu run <cmd>` | Guarantee READY, then run the command with heartbeats |
-| `gpu status` | Reconcile local and provider state, show the guard decision |
+| `gpu status` | Reconcile local and provider state, show the guard decision. When the machine is serving, reports live load (requests running and waiting); flags policy drift between `gpu.yaml` and the machine (`policy_drift` in `--json`) |
+| `gpu benchmark` | Measure the live endpoint's real end-to-end tok/s on the card you rented, to hold `gpu recommend`'s estimate against. Spends a little paid time |
 | `gpu eta` | Boot progress without waiting: the phase, whether it is ready or failed, and the seconds left, calibrated by this project's past boots. Pairs with `gpu setup --no-wait` |
 | `gpu wait --ready` | Block until the machine is ready (exit 0), the boot fails (exit 1) or `--timeout` passes (exit 3). Polls `gpu eta`, so it never holds a setup open |
+| `gpu keepalive --for 30m` | Hold a running machine open while background work is quiet at the endpoint (an orchestrated mission thinking or waiting). A lease, not a lock: `max_lifetime` and the session budget still win. See [LIFECYCLE.md](LIFECYCLE.md) |
 | `gpu lock --for 2h` | Prevent automatic shutdown until the TTL expires |
 | `gpu unlock` | Resume normal lifecycle rules |
-| `gpu policy sync` | Push gpu.yaml lifecycle/budget edits (cost cap, idle timeout, max lifetime, auto-stop/destroy) to the running machine's watchdog without re-running setup. `gpu setup` and `gpu status` do this and show drift on their own; a tightened value can stop the machine now |
+| `gpu policy sync` | Push gpu.yaml lifecycle/budget edits (cost cap, idle timeout, max lifetime, auto-stop/destroy) to the running machine's watchdog without re-running setup. `gpu setup` and `gpu run` push these edits automatically; `gpu status` only reports drift. A tightened value can stop the machine now |
 | `gpu stop` | Stop compute. Idempotent. Where a stopped machine still bills its disk (Vast.ai) it says how much, and whether anything will remove it |
 | `gpu destroy` | Destroy the remote resource. Idempotent. Job results not downloaded yet are fetched first; if that fails it refuses, and `--discard-outputs` deletes them |
 | `gpu logs` | The model server's log on the instance (`--source runtime\|onstart\|watchdog\|provider`, `--lines N`). Falls back to the provider's container log when the watchdog does not answer |
@@ -31,9 +36,13 @@ Operator reference. The project front page is the [README](../README.md). Field-
 | `gpu sweep --install-timer` | Schedule `sweep --apply` (systemd user timer on Linux, LaunchAgent on macOS), and register this project |
 | `gpu endpoint` | Print the model endpoint URL |
 | `gpu env` | Print the base URL, API key and model as shell exports (`--format dotenv\|json`), without starting anything |
+| `gpu claude` | Bring the gateway up, then launch Claude Code wired to this model |
+| `gpu spawn-claude <prompt>` | Delegate a task to a headless Anthropic Claude (`claude -p`) from a `gpu claude` session, with gpu/provider secrets scrubbed. `--role orchestrator` runs a bounded mission that dispatches its own executors. Spends your Anthropic account. See [CLAUDE_CODE.md](CLAUDE_CODE.md) |
 | `gpu agent install` | Give Claude Code (`-t claude`), Cursor (`-t cursor`) or Claude Desktop (`-t desktop`) the gpu skill and MCP server ([AGENTS.md](AGENTS.md)) |
 | `gpu agent skill` | Print the bundled `SKILL.md` |
+| `gpu agent role <name>` | Print an agent role's system prompt, or list the roles |
 | `gpu mcp` | The local MCP server on stdio, started by the agent's client |
+| `gpu job run DIR` | Run any program on the rented GPU: upload a directory of code, run a command there, follow its log, download what it wrote to `$JAMBU_OUTPUT_DIR`. The contract is in [JOBS.md](../JOBS.md) |
 | `gpu queue submit DIR` | Queue a job directory and print its id at once (`--key` makes it idempotent, `--env NAME=VALUE`). Needs `queue:` in gpu.yaml. See [QUEUE.md](../QUEUE.md) |
 | `gpu queue status [JOB]` | One job's state and attempts, or the queue: counts, pool machines and their cost per hour, the coordinator, paused |
 | `gpu queue ls` | List jobs, oldest first (`--state`) |

@@ -108,6 +108,13 @@ doctrine's good behaviour:
   at an equal share (`--max-budget-usd`), so the whole mission cannot exceed it.
 - Executors inherit the orchestrator's endpoint (so a `--base-url` gateway
   carries down), and `--timeout <seconds>` kills a child that overruns.
+- **Keepalive**: the orchestrator takes a `gpu keepalive` lease for the whole
+  mission and releases it at the end, so the idle watchdog does not shut the GPU
+  down during the stretches when the agents are thinking or waiting on executors
+  rather than hitting the endpoint (best-effort: with no project or no machine up,
+  the mission still runs). The lease defers idle shutdown only — `max_lifetime`
+  and the session budget still end the machine on time. The manual form is
+  `gpu keepalive --for 30m`.
 
 The doctrine lives in the package, so the instructions do not depend on anyone
 pasting them. `gpu agent role orchestrator` prints the same text (and `gpu agent

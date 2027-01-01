@@ -110,6 +110,83 @@ Consequences:
   `gpu4agents/core/tool_parsers.py` (a one-line PR) so `tool_calling: auto`
   picks it up for everyone next time, the same way the Qwen3.5+ finding did.
 
+## `gpu recommend`: size for fit and for speed
+
+`gpu inspect-model` reads a checkpoint and suggests a starting config. `gpu
+recommend` goes one step further: it sizes the VRAM for a target context and
+concurrency, then picks the cheapest offer that both fits *and* decodes fast
+enough.
+
+```bash
+gpu recommend --model Qwen/Qwen2.5-7B-Instruct --context 32768 --agents 4 --min-throughput 60
+```
+
+A card can fit a model and still decode too slowly to use. `recommend` estimates
+single-stream decode speed (tok/s) for each fitting offer from the card's memory
+bandwidth and the model's *active* parameters, prints it next to the chosen card,
+and with `--min-throughput <tok/s>` skips a card that fits but is too slow —
+picking the cheapest that clears the floor, and naming the fastest available when
+none does. 60 tok/s is a usable floor for an interactive agent.
+
+Decode is memory-bound, so two things matter that raw VRAM does not:
+
+- **A mixture-of-experts model moves only its active weights per token.**
+  `recommend` reads the MoE routing from the config and estimates the active
+  count; `--active-params-billions 3` gives it your exact number (e.g. `3` for a
+  30B-A3B). The MoE estimate is deliberately conservative and can understate speed
+  by up to ~3x.
+- **FP8 weights are one byte per parameter instead of two, so they roughly double
+  the estimate.** When `--min-throughput` misses at bf16 but an FP8 estimate on a
+  fitting, FP8-capable card (native FP8 needs compute capability ≥ 8.9 —
+  Ada/Hopper/Blackwell) would clear it, `recommend` reports "reachable with FP8"
+  and prints the vLLM args. If the model ships MTP (multi-token-prediction) weights
+  it adds `speculative_config method=mtp`. Measured on an H200 NVL,
+  `Qwensploit-V2-27B` runs ~71 tok/s at bf16 and 125–148 tok/s single-stream with
+  FP8+MTP — so a 100 tok/s floor the tool used to call impossible is reachable.
+
+The printed tok/s is a per-stream, memory-bound ceiling, not a guarantee — a
+starting point to confirm with a real benchmark.
+
+### Hybrid (Mamba/linear-attention) models
+
+A hybrid like Qwen3.5 interleaves full-attention and linear-attention layers: only
+the full-attention layers hold a KV cache that grows with context; the
+linear/Mamba layers keep a fixed-size per-sequence state. `recommend` reads the
+full-attention layer count from the config (`layer_types`, else
+`full_attention_interval`) and sizes the KV cache from that — 16 of 64 layers for
+Qwen3.5 — so a card it used to reject as a false "no fit" is reported as fitting
+(the JSON gains `kv_layers`). The fixed Mamba state is sized for `max_num_seqs`;
+vLLM's 1024 default overruns it at long context, so `recommend` prints a
+`max_num_seqs` to set (the JSON's `recommended_max_num_seqs`). That Mamba state is
+not counted in the estimate, so keep headroom and confirm with a real boot.
+
+### `--write`: apply it to gpu.yaml
+
+`gpu recommend --write` sets the `runtime:` section from the recommendation in one
+step — `context_length`, `max_num_seqs` for a hybrid, `speculative_config` for MTP
+when the model ships the weights, and FP8 quantization when the recommendation
+needed it to clear the throughput floor — and keeps a `.bak` backup. It is the
+explicit opt-in: setup never quietly turns on FP8 (which trades accuracy for
+speed), but MTP — a win with no quality cost when the model has the weights — is
+written automatically. Every other key in the file, including the sections other
+Jambu Lab tools own, is preserved; the YAML rewrite drops comments, which is why
+it keeps the backup. Review the diff before you rent.
+
+## `gpu benchmark`: the measured number
+
+`gpu recommend`'s tok/s is a memory-bound *estimate*. `gpu benchmark` is the
+measured number to hold it against: it times real decode requests against the live
+endpoint end-to-end (output tokens over wall time, so it includes prefill and the
+network hop) and reports the mean of each request's own rate, so one slow request
+is not hidden by fast ones.
+
+```bash
+gpu benchmark --requests 5 --max-tokens 128
+```
+
+`gpu setup --benchmark` runs it once after the model is ready. Each request spends
+a little of the running machine's paid time, so it is opt-in, never automatic.
+
 ## Don't write a new gpu.yaml per model - use the catalog
 
 For each new model it is tempting to copy the whole file, since the provider,

@@ -78,6 +78,7 @@ Image extras go in the body (`extra_body` in the SDK): `num_inference_steps`, `g
 - A machine serves one model by default, and several at once with `services:` (section 5). The GPU takes one request at a time per server; the rest queue. For concurrent chat traffic, use vLLM.
 - `gpu logs` shows the server's log (installs, download, load, tracebacks). A server that dies while loading ends `gpu setup` with its last lines.
 - When the machine is stopped, it keeps its disk, weights included: `gpu setup` restarts it and redeploys in about a minute. On Vast.ai an idle machine is destroyed instead, because a stopped one still bills its disk, so the next `gpu setup` rents a new one and downloads again (`lifecycle.keep_disk: true` stops it instead).
+- `gpu setup --no-wait` returns before the model answers only for a `vllm` or `llama` model, whose server comes up on its own. For an `hf` or `custom` engine, or any configured `services`, the server is deployed during setup, so `--no-wait` is refused with a clear message rather than leaving the machine idle. Follow the boot with `gpu eta` or `gpu wait --ready` instead.
 
 ## 4. Your own server (`runtime.engine: custom`)
 

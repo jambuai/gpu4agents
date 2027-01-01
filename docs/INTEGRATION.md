@@ -50,14 +50,20 @@ Always pass `--json` (before the command name). Run them from the project direct
 | Command | Use it to | Blocks | Starts billing |
 | --- | --- | --- | --- |
 | `gpu --json setup` | get a working endpoint: rents a machine if there is none, restarts it if it was stopped, waits until the model answers | until ready | yes |
+| `gpu --json eta` | boot progress without blocking: `phase`, `ready`, `failed`, `reason`, `eta_s`, `progress`, `next`, `overdue` | no | no |
+| `gpu --json wait --ready` | block until ready (exit 0), the boot fails (exit 1) or `--timeout` passes (exit 3); polls `eta` | until ready or the timeout | no |
 | `gpu --json env` | read the endpoint without starting anything | no | no |
-| `gpu --json status` | full state, cost so far, and what the guard would do now | no | no |
+| `gpu --json status` | full state, cost so far, live serving load, and what the guard would do now | no | no |
 | `gpu --json stop` | stop it now instead of waiting for the idle timeout; disk and model cache are kept | until stopped | stops it |
 | `gpu --json destroy --yes` | delete it; nothing is billed afterwards | until gone | stops it |
 | `gpu --json lock --for 2h` | keep it up through a quiet period (a long job, a demo) | no | |
 | `gpu --json unlock` | return to the normal rules | no | |
+| `gpu --json keepalive --for 30m` | hold it open while background work is quiet at the endpoint; the hard caps still win | for the duration | |
+| `gpu --json policy sync` | push a `gpu.yaml` limit edit (cost cap, idle timeout, lifetime, auto-stop/destroy) to the running machine | no | a tightened value can stop it now |
 
 `setup` is idempotent and serialized by a file lock: ten processes calling it at once rent one machine, and the other nine wait and get the same answer.
+
+For a vLLM or llama model (whose server comes up on its own), `gpu --json setup --no-wait` returns before the model answers; poll `gpu --json eta` until `ready` is true, or block on `gpu --json wait --ready`. Readiness is a real health probe of the model endpoint, so it never reports ready before the server answers. `eta`'s estimate is calibrated from this project's past boots, and it marks `overdue: true` once elapsed passes the estimate.
 
 ### What `setup` and `env` print
 
@@ -102,7 +108,7 @@ gpu env --format dotenv > .env.gpu
 | 0 | success | |
 | 1 | unexpected error | log stderr, retry later |
 | 2 | config error (`gpu.yaml` invalid, or changed since setup) | fix the config; `setup --recreate` replaces a machine built from the old one |
-| 3 | no instance / no endpoint (from `env`, `endpoint`) | call `setup` |
+| 3 | no instance / no endpoint (from `env`, `endpoint`), or `gpu wait --timeout` elapsed before the machine was ready | call `setup`; for `wait`, treat it as not-ready-yet and keep polling or give up |
 | 4 | provider API error, or the queue or its output store is unreachable (queue commands) | retry with backoff |
 | 5 | provider authentication failed | fix `VAST_API_KEY` |
 | 6 | no capacity matches the config | retry later, or relax `compute.gpu` / the budget |

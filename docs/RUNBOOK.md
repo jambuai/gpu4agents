@@ -136,6 +136,7 @@ podem continuar cobrando disco, dependendo do provedor e da política.
 | Boot atrasado | `gpu eta`, logs e estado do provedor |
 | Setup falhou | Consulte os logs preservados e a compatibilidade do modelo, runtime e GPU |
 | Endpoint indisponível | `gpu status`, saúde do runtime e `gpu gateway status` |
+| Missão longa some por ociosidade | Trabalho de fundo que não bate no endpoint parece ocioso; `gpu keepalive` segura a máquina (lease; os limites rígidos continuam valendo) |
 | Ferramentas não funcionam | Confirme suporte do modelo e do cliente em um teste simples |
 | Dúvida sobre cobrança | `gpu ls` e painel do provedor |
 
