@@ -40,7 +40,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0.0", "pytest-xdist>=3.6", "pytest-cov>=5.0.0", "respx>=0.21.0", "fakeredis[lua]>=2.23", "moto[s3]>=5"]
-queue-redis = ["redis>=5"]
+queue-redis = ["redis>=8.1.0"]
 queue-s3 = ["boto3>=1.34"]
 
 [project.urls]
